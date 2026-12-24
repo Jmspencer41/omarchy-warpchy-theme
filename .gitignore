@@ -1,0 +1,11 @@
+# build output
+app/build/
+# editor and backup files
+*.bak
+*.bak.*
+*~
+.vscode/
+.idea/
+# copied from engine/ by app/CMakeLists.txt
+app/src/WarpField.qml
+app/src/warp.frag.qsb

@@ -1,0 +1,4 @@
+/build/
+# copied from ../engine by CMake at configure time
+/src/warp.frag.qsb
+/src/WarpField.qml

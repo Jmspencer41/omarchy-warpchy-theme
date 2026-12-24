@@ -1,0 +1,11 @@
+{
+  "drive": "redshift",
+  "color": "ffd0d0",
+  "accentA": "ff2a44",
+  "accentB": "ff7a30",
+  "nebulaA": "3a0508",
+  "nebulaB": "4a1a00",
+  "alertColor": "ffe14d",
+  "uiAccent": "ff4455",
+  "title": "Redshift"
+}

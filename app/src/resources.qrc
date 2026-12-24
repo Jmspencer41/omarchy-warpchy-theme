@@ -1,0 +1,15 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="OptSlider.qml">OptSlider.qml</file>
+        <file alias="OptSwitch.qml">OptSwitch.qml</file>
+        <file alias="OptChoice.qml">OptChoice.qml</file>
+        <file alias="OptText.qml">OptText.qml</file>
+        <file alias="OptColor.qml">OptColor.qml</file>
+        <file alias="WarpPreview.qml">WarpPreview.qml</file>
+        <file alias="WarpField.qml">WarpField.qml</file>
+        <file alias="warp.frag.qsb">warp.frag.qsb</file>
+        <file alias="warpchy-helm.svg">../share/warpchy-helm.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+    </qresource>
+</RCC>

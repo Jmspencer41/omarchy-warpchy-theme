@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""omartrix-term: the Omartrix code rain in a terminal. Reads the same config as the wallpaper.
+
+  omartrix-term            run until q, Esc or Ctrl-C
+  omartrix-term --saver    screensaver: any key or mouse movement exits
+"""
+import json, os, random, re, select, shutil, signal, sys, termios, time, tty, unicodedata
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CONFIG = os.path.expanduser("~/.config/omartrix/config.json")
+SAVER = "--saver" in sys.argv
+
+
+def load_config():
+    try:
+        with open(CONFIG) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def glyph_sets():
+    """The wallpaper's own character sets, read from engine/glyphsets.js so they never drift."""
+    sets = {}
+    try:
+        src = open(os.path.join(ROOT, "engine", "glyphsets.js"), encoding="utf-8").read()
+        for name, body in re.findall(r'(\w+):\s*"((?:[^"\\]|\\.)*)"', src):
+            sets[name] = json.loads('"' + body + '"')
+    except (OSError, ValueError):
+        pass
+    sets.setdefault("katakana", "01")
+    return sets
+
+
+def chars_for(cfg, sets):
+    preset = cfg.get("preset", "katakana")
+    text = cfg.get("chars", "") if preset == "custom" else sets.get(preset, sets["katakana"])
+    text = text or sets["katakana"]
+    # Wide characters would break the grid, so only single-width ones are used.
+    ok = [c for c in dict.fromkeys(text) if unicodedata.east_asian_width(c) not in ("W", "F") and not c.isspace()]
+    return ok or list("01")
+
+
+def rgb(hexstr, default):
+    h = (hexstr or default).lstrip("#")
+    try:
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return rgb(default, default)
+
+
+# A 5x7 bitmap font for the clock and message: digits, colon, A-Z and a little punctuation.
+_FONT_SRC = """
+0 .###. #...# #..## #.#.# ##..# #...# .###.
+1 ..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.
+2 .###. #...# ....# ...#. ..#.. .#... #####
+3 .###. #...# ....# ..##. ....# #...# .###.
+4 ...#. ..##. .#.#. #..#. ##### ...#. ...#.
+5 ##### #.... ####. ....# ....# #...# .###.
+6 ..##. .#... #.... ####. #...# #...# .###.
+7 ##### ....# ...#. ..#.. .#... .#... .#...
+8 .###. #...# #...# .###. #...# #...# .###.
+9 .###. #...# #...# .#### ....# ...#. .##..
+: ..... ..#.. ..#.. ..... ..#.. ..#.. .....
+A .###. #...# #...# ##### #...# #...# #...#
+B ####. #...# #...# ####. #...# #...# ####.
+C .###. #...# #.... #.... #.... #...# .###.
+D ####. #...# #...# #...# #...# #...# ####.
+E ##### #.... #.... ####. #.... #.... #####
+F ##### #.... #.... ####. #.... #.... #....
+G .###. #...# #.... #.### #...# #...# .####
+H #...# #...# #...# ##### #...# #...# #...#
+I .###. ..#.. ..#.. ..#.. ..#.. ..#.. .###.
+J ..### ...#. ...#. ...#. ...#. #..#. .##..
+K #...# #..#. #.#.. ##... #.#.. #..#. #...#
+L #.... #.... #.... #.... #.... #.... #####
+M #...# ##.## #.#.# #.#.# #...# #...# #...#
+N #...# ##..# #.#.# #..## #...# #...# #...#
+O .###. #...# #...# #...# #...# #...# .###.
+P ####. #...# #...# ####. #.... #.... #....
+Q .###. #...# #...# #...# #.#.# #..#. .##.#
+R ####. #...# #...# ####. #.#.. #..#. #...#
+S .#### #.... #.... .###. ....# ....# ####.
+T ##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..
+U #...# #...# #...# #...# #...# #...# .###.
+V #...# #...# #...# #...# #...# .#.#. ..#..
+W #...# #...# #...# #.#.# #.#.# ##.## #...#
+X #...# #...# .#.#. ..#.. .#.#. #...# #...#
+Y #...# #...# .#.#. ..#.. ..#.. ..#.. ..#..
+Z ##### ....# ...#. ..#.. .#... #.... #####
+- ..... ..... ..... ##### ..... ..... .....
+! ..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..
+? .###. #...# ....# ...#. ..#.. ..... ..#..
+. ..... ..... ..... ..... ..... ..... ..#..
+"""
+FONT = {line[0]: line.split()[1:] for line in _FONT_SRC.strip().splitlines()}
+FONT[" "] = ["....."] * 7
+
+
+def text_mask(text, cols, rows):
+    """A set of (row, col) cells that spell the text, scaled to fit the terminal."""
+    text = "".join(c for c in text.upper() if c in FONT)
+    if not text:
+        return set()
+    width_px = len(text) * 6 - 1
+    # A terminal cell is about twice as tall as wide, so a font pixel is 2 columns by 1 row.
+    k = int(min(cols * 0.8 / (2 * width_px), rows * 0.45 / 7))
+    if k < 1:
+        return set()
+    total_w, total_h = width_px * 2 * k, 7 * k
+    left, top = (cols - total_w) // 2, (rows - total_h) // 2
+    cells = set()
+    for i, ch in enumerate(text):
+        for py, line in enumerate(FONT[ch]):
+            for px, bit in enumerate(line):
+                if bit == "#":
+                    for dy in range(k):
+                        for dx in range(2 * k):
+                            cells.add((top + py * k + dy, left + (i * 6 + px) * 2 * k + dx))
+    return cells
+
+
+class Rain:
+    def __init__(self):
+        self.cfg = load_config()
+        self.sets = glyph_sets()
+        self.cols = self.rows = 0
+        self.seed = random.random()
+        self.t = 0.0
+        self.level = 0.0          # how visible the clock/message is, 0..1
+        self.text = ""
+        self.mask = set()
+        self.next_event = 0.0
+        self.shown_at = 0.0
+        self.count = 0
+        self.refresh_config()
+
+    def refresh_config(self):
+        c = self.cfg = load_config()
+        self.chars = chars_for(c, self.sets)
+        self.base = rgb(c.get("color"), "00ff41")
+        self.acc = [rgb(c.get("accentA"), "ff1744"), rgb(c.get("accentB"), "1e90ff")]
+        self.acc_pct = float(c.get("accentPct", 0.1))
+        self.density = float(c.get("density", 0.85))
+        self.tail = float(c.get("tail", 1.0))
+        self.speed = float(c.get("speed", 1.0))
+        self.flicker = float(c.get("flicker", 2.0))
+        self.head = float(c.get("head", 1.0))
+        self.strength = float(c.get("revealStrength", 0.5))
+        self.direction = c.get("direction", "down") if c.get("direction") in ("down", "up", "left", "right") else "down"
+        self.mode = c.get("reveal", "off")
+        self.forever = bool(c.get("reveal") != "off" and c.get("revealForever", False))
+        self.cols = 0  # force the layout to be rebuilt
+
+    def build(self, cols, rows):
+        r = random.Random(7)
+        self.cols, self.rows = cols, rows
+        # A stream is a column when the rain falls up or down, and a row when it moves sideways.
+        self.horiz = self.direction in ("left", "right")
+        self.rev = self.direction in ("up", "left")
+        ns, na = (rows, cols) if self.horiz else (cols, rows)
+        self.ns, self.na = ns, na
+        self.tail_len = [max(3, int(r.randint(10, 25) * self.tail)) for _ in range(ns)]
+        self.period = [na + t for t in self.tail_len]
+        # A terminal cell is about twice as tall as wide, so sideways rain moves half as many cells.
+        pace = 0.2 if self.horiz else 0.4
+        self.spd = [(3 + r.random() * 9) * self.speed * pace for _ in range(ns)]
+        self.off = [r.random() * p for p in self.period]
+        self.active = [r.random() < self.density for _ in range(ns)]
+        self.color = [self.acc[r.randrange(2)] if r.random() < self.acc_pct else self.base for _ in range(ns)]
+        self.table = [[r.randrange(1 << 20) for _ in range(cols)] for _ in range(rows)]
+        self.mask = text_mask(self.text, cols, rows) if self.text else set()
+
+    def clock_text(self):
+        return time.strftime("%H:%M")
+
+    def update_text(self, now):
+        """Which text, if any, the rain is spelling right now, and how visible it is."""
+        if self.mode == "off":
+            self.level = max(0.0, self.level - 0.08); return
+        msg = str(self.cfg.get("message", "WAKE UP"))
+        every = max(5, float(self.cfg.get("revealEvery", 60)))
+        want = None
+        if self.forever:
+            kind = self.mode
+            if kind == "both":
+                kind = "clock" if int(now / every) % 2 == 0 else "message"
+            want = self.clock_text() if kind == "clock" else msg
+            target = 1.0
+        else:
+            hold = float(self.cfg.get("revealHold", 4))
+            if now >= self.next_event:
+                self.count += 1
+                kind = self.mode
+                if kind == "both":
+                    kind = "clock" if self.count % 2 else "message"
+                self.text = self.clock_text() if kind == "clock" else msg
+                self.shown_at = now
+                self.next_event = now + every
+                self.mask = text_mask(self.text, self.cols, self.rows)
+            target = 1.0 if now - self.shown_at < hold + 1.5 else 0.0
+            if target == 0.0 and self.level <= 0.0:
+                return
+        if want is not None and want != self.text:
+            # Switching text dips out first, so it fades rather than snaps.
+            if self.level > 0.05:
+                target = 0.0
+            else:
+                self.text = want
+                self.mask = text_mask(want, self.cols, self.rows)
+        self.level += max(-0.08, min(0.08, target - self.level))
+
+    def frame(self):
+        cols, rows = self.cols, self.rows
+        step_base = self.t * self.flicker
+        chars, nchars = self.chars, len(self.chars)
+        out = {}
+        lvl = self.level * (0.4 + 0.6 * self.strength)
+        for st in range(self.ns):
+            if not self.active[st]:
+                continue
+            tl, per = self.tail_len[st], self.period[st]
+            head = (self.off[st] + self.t * self.spd[st]) % per
+            cr, cg, cb = self.color[st]
+            na = self.na
+            for a in range(na):
+                ae = na - 1 - a if self.rev else a
+                d = (head - ae) % per
+                if d >= tl:
+                    continue
+                y, x = (st, a) if self.horiz else (a, st)
+                b = (1 - d / tl) ** 1.6
+                if d < 1.0:
+                    w = self.head * (1 - d) * 0.8
+                    c = (min(255, int(cr * b + 255 * w)), min(255, int(cg * b + 255 * w)), min(255, int(cb * b + 255 * w)))
+                else:
+                    c = (int(cr * b), int(cg * b), int(cb * b))
+                if lvl > 0 and (y, x) in self.mask:
+                    c = tuple(int(v * (1 - 0.8 * lvl * 0.9)) for v in c)
+                idx = (self.table[y][x] + int(step_base + (self.table[y][x] & 15)) * 7919) % nchars
+                # Steps of 8 per channel: the eye can't tell, and far fewer cells need redrawing.
+                out[(y, x)] = (chars[idx], (c[0] & 0xF8, c[1] & 0xF8, c[2] & 0xF8))
+        if lvl > 0:
+            for (y, x) in self.mask:
+                if 0 <= y < rows and 0 <= x < cols:
+                    idx = (self.table[y][x] + int(self.t * 6) * 104729) % nchars
+                    base = self.color[y if self.horiz else x] if self.active[y if self.horiz else x] else self.base
+                    mix = 0.2 + 0.3 * self.strength
+                    c = tuple(int((v * (1 - mix) + 255 * mix) * lvl) for v in base)
+                    out[(y, x)] = (chars[idx], c)
+        return out
+
+
+def main():
+    rain = Rain()
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd) if sys.stdin.isatty() else None
+    out = sys.stdout
+    resized = [True]
+    quit_flag = [False]
+    signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, lambda *_: quit_flag.__setitem__(0, True))
+
+    def restore():
+        out.write("\x1b[?1003l\x1b[?1006l\x1b[0m\x1b[?25h\x1b[?1049l")
+        out.flush()
+        if old:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+    try:
+        if old:
+            tty.setcbreak(fd)
+        out.write("\x1b[?1049h\x1b[?25l\x1b[2J")
+        if SAVER:
+            out.write("\x1b[?1003h\x1b[?1006h")   # mouse movement counts as activity
+        out.flush()
+        prev = {}
+        start = time.time()
+        last_cfg = 0.0
+        # Mouse reports from before we were ready would end the saver at once; give it a moment.
+        armed_at = start + 0.6
+        fps = min(30.0, max(5.0, float(rain.cfg.get("fps", 0) or 20)))
+        while not quit_flag[0]:
+            tick = time.time()
+            if old and select.select([fd], [], [], 0)[0]:
+                data = os.read(fd, 4096)
+                if data and tick >= armed_at and (SAVER or data[:1] in (b"q", b"Q", b"\x1b")):
+                    break
+            if tick - last_cfg > 2.0:
+                last_cfg = tick
+                before = json.dumps(rain.cfg, sort_keys=True)
+                if json.dumps(load_config(), sort_keys=True) != before:
+                    rain.refresh_config()
+                    resized[0] = True
+            if resized[0]:
+                size = shutil.get_terminal_size()
+                rain.build(size.columns, size.lines)
+                out.write("\x1b[2J"); prev = {}
+                resized[0] = False
+            rain.t = tick - start
+            rain.update_text(rain.t)
+            cur = rain.frame()
+            buf = []
+            for key in prev.keys() - cur.keys():
+                if key[0] < rain.rows and key[1] < rain.cols:
+                    buf.append(f"\x1b[{key[0] + 1};{key[1] + 1}H ")
+            for key, val in cur.items():
+                if prev.get(key) != val:
+                    ch, (r, g, b) = val
+                    buf.append(f"\x1b[{key[0] + 1};{key[1] + 1}H\x1b[38;2;{r};{g};{b}m{ch}")
+            if buf:
+                out.write("".join(buf)); out.flush()
+            prev = cur
+            time.sleep(max(0.0, 1.0 / fps - (time.time() - tick)))
+    finally:
+        restore()
+
+
+if __name__ == "__main__":
+    main()

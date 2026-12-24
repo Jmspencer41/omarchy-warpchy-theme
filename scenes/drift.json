@@ -1,0 +1,18 @@
+{
+  "scene": "drift",
+  "flow": "out",
+  "tunnel": 0,
+  "twist": 0,
+  "streak": 1.0,
+  "core": 0.3,
+  "flare": 0,
+  "nebula": 0.7,
+  "aberration": 0,
+  "density": 0.7,
+  "layers": 4,
+  "roll": 0,
+  "rumble": 0,
+  "warp": 0.04,
+  "centerX": 0.5,
+  "centerY": 0.5
+}

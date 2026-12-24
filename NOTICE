@@ -1,0 +1,9 @@
+Warpchy is MIT licensed (see LICENSE).
+
+The starter files of the Warpchy Helm app (app/: the project scaffold, build and test scripts,
+desktop entry and translation plumbing) come from the Omarchy app templates (Omacut, Monologue and
+the other Omarchy apps), Copyright (c) David Heinemeier Hansson, under the same MIT license, via
+the author's omartrix-pilled project.
+
+Everything else (the warp shader, palettes, scenes, wallpapers, the warpchy command and the rest of
+the app) is Copyright (c) 2026 Josh Spencer.

@@ -1,0 +1,343 @@
+#!/bin/bash
+# warpchy — control the Warpchy live warp-drive wallpaper and theme. Run with no arguments for the menu.
+set -u
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+ENGINE="${WARPCHY_ENGINE:-$ROOT/engine}"
+CFGDIR="$HOME/.config/warpchy"; CFG="$CFGDIR/config.json"; PROFILES="$CFGDIR/profiles"
+THEME_NAME="Warpchy"; THEME_DIR="$HOME/.config/omarchy/themes/warpchy"
+EFFECTS="off pulse flash jump shake dropout alert"
+mkdir -p "$CFGDIR" "$PROFILES"; [[ -s $CFG ]] || echo '{}' >"$CFG"
+
+# ---------- config helpers ----------
+get()  { jq -r --arg k "$1" --arg d "${2:-}" 'if has($k) then .[$k]|tostring else $d end' "$CFG"; }
+set_() { # set_ key value  (value parsed as JSON when it is a number/bool, else string)
+  local k=$1 v=$2 tmp; tmp=$(mktemp)
+  if [[ $v =~ ^-?[0-9]+(\.[0-9]+)?$ || $v == true || $v == false ]]; then jq --arg k "$k" --argjson v "$v" '.[$k]=$v' "$CFG" >"$tmp"
+  else jq --arg k "$k" --arg v "$v" '.[$k]=$v' "$CFG" >"$tmp"; fi && mv "$tmp" "$CFG"
+}
+unset_() { local tmp; tmp=$(mktemp); jq --arg k "$1" 'del(.[$k])' "$CFG" >"$tmp" && mv "$tmp" "$CFG"; }
+merge_() { local tmp; tmp=$(mktemp); jq --slurpfile m "$1" '. * $m[0]' "$CFG" >"$tmp" && mv "$tmp" "$CFG"; }  # merge a json file
+onoff() { [[ $(get "$1" "$2") == true ]] && echo on || echo off; }
+names() { ls "$ROOT/$1" 2>/dev/null | sed -n 's/\.json$//p'; }
+
+# ---------- engine control ----------
+running() { qs list -p "$ENGINE/shell.qml" 2>/dev/null | grep -q "Instance"; }
+start()   { running && { echo "Engine already running."; return; }; qs -p "$ENGINE/shell.qml" -n -d >/dev/null 2>&1 && echo "Engine started."; }
+stop()    { qs kill -p "$ENGINE/shell.qml" >/dev/null 2>&1 && echo "Engine stopped." || echo "Engine was not running."; }
+ipc()     { running || { echo "The engine isn't running (warpchy start)." >&2; return 1; }; qs -p "$ENGINE/shell.qml" ipc call warpchy "$1" 2>/dev/null; }
+
+AUTOSTART="$HOME/.config/hypr/autostart.lua"; MARK='-- warpchy-autostart'
+autostart() {
+  case ${1:-} in
+    on)  grep -qF -- "$MARK" "$AUTOSTART" 2>/dev/null || printf '\no.launch_on_start("%s start") %s\n' "$(readlink -f "$0")" "$MARK" >>"$AUTOSTART"; echo "Autostart on." ;;
+    off) [[ -f $AUTOSTART ]] && sed -i "\|$MARK|d" "$AUTOSTART"; echo "Autostart off." ;;
+    *)   grep -qF -- "$MARK" "$AUTOSTART" 2>/dev/null && echo "Autostart: on" || echo "Autostart: off" ;;
+  esac
+}
+
+# ---------- keybinding ----------
+BINDINGS="$HOME/.config/hypr/bindings.lua"; KMARK='-- warpchy-keybind'
+keybind_key() { sed -n "s|^o.bind(\"\([^\"]*\)\", \"Warpchy Helm\".*$KMARK.*|\1|p" "$BINDINGS" 2>/dev/null | head -1; }
+keybind() {
+  case ${1:-status} in
+    on|set)
+      local key=${2:-$(keybind_key)} other
+      # Not chosen yet: take the first of these that nothing else uses.
+      if [[ -z $key ]]; then
+        for key in "SUPER + SHIFT + W" "SUPER + CTRL + W" "SUPER + ALT + W"; do
+          grep -rqF "\"$key\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null || break
+        done
+      fi
+      [[ -f $BINDINGS ]] || { echo "No $BINDINGS; is this an Omarchy install?" >&2; return 1; }
+      # Refuse a key something else already uses, so a default shortcut is never silently replaced.
+      other=$(grep -rhF "\"$key\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null | grep -v -F -e "$KMARK" | grep -v '^[[:space:]]*--' | grep -v "warpchy-helm" | head -1)
+      if [[ -n $other && ${3:-} != force && $key != "$(keybind_key)" ]]; then
+        echo "$key is already bound: $other" >&2
+        echo "Pick another (warpchy keybind set \"SUPER + ALT + W\"), or use it anyway: warpchy keybind set \"$key\" force" >&2; return 1
+      fi
+      # One backup the first time we touch the file, or when replacing a hand-made binding.
+      if ! grep -qF -e "$KMARK" "$BINDINGS" || grep -q "Warpchy Helm" <(grep -vF -e "$KMARK" "$BINDINGS"); then cp "$BINDINGS" "$BINDINGS.bak.$(date +%s)"; fi
+      sed -i -e "\|$KMARK|d" -e '/Warpchy Helm/d' "$BINDINGS"
+      printf '\n%s\no.bind("%s", "Warpchy Helm", { launch = "warpchy-helm", focus = "^warpchy-helm$" }) %s\n' \
+        "-- Warpchy Helm: opens the warp-drive settings $KMARK" "$key" "$KMARK" >>"$BINDINGS"
+      echo "Keybinding on: $key opens Warpchy Helm." ;;
+    off) [[ -f $BINDINGS ]] && sed -i "\|$KMARK|d" "$BINDINGS"; echo "Keybinding off." ;;
+    *) local k; k=$(keybind_key); [[ -n $k ]] && echo "Keybinding: $k opens Warpchy Helm" || echo "Keybinding: off (warpchy keybind on)" ;;
+  esac
+}
+
+# ---------- drives (palettes) and scenes ----------
+drive() {
+  local d=${1:-}; local f="$ROOT/drives/$d.json"
+  [[ -f $f ]] || { echo "Drives: $(names drives | tr '\n' ' ')" >&2; return 1; }
+  merge_ "$f"; unset_ title; unset_ uiAccent
+  if [[ -d $THEME_DIR && -z ${WARPCHY_NO_THEME:-} ]]; then
+    cp "$ROOT/drives/$d.toml" "$THEME_DIR/colors.toml"
+    if omarchy theme set "$THEME_NAME" >/dev/null 2>&1; then
+      local still; still=$(ls "$THEME_DIR"/backgrounds/*-"$d".jpg 2>/dev/null | head -1)
+      [[ -n $still ]] && omarchy theme bg set "$still" >/dev/null 2>&1
+      echo "Theme set to the $d drive."
+    fi
+  elif [[ -n ${WARPCHY_NO_THEME:-} ]]; then echo "Wallpaper recolored (theme left alone)."
+  else echo "Wallpaper recolored. Theme not installed at $THEME_DIR, so only the wallpaper changed."; fi
+}
+scene() {
+  local s=${1:-}; local f="$ROOT/scenes/$s.json"
+  [[ -f $f ]] || { echo "Scenes: $(names scenes | tr '\n' ' ')" >&2; return 1; }
+  merge_ "$f"; echo "Scene: $s"
+}
+
+# ---------- lens (aberration, vignette, scanlines, grain) ----------
+lens() {
+  case ${1:-} in
+    off)  set_ aberration 0; set_ vignette 0; set_ scanlines 0; set_ grain 0 ;;
+    mild) set_ aberration 0.2; set_ vignette 0.3; set_ scanlines 0; set_ grain 0.1 ;;
+    full) set_ aberration 0.7; set_ vignette 0.6; set_ scanlines 0.18; set_ grain 0.35 ;;
+    *) echo "Usage: warpchy lens off|mild|full" >&2; return 1 ;;
+  esac
+  echo "Lens: $1"
+}
+
+# ---------- triggers ----------
+# warpchy on <event> <effect>: notify workspace window unlock power; effects: off pulse flash jump shake dropout alert
+EVENTS="notify workspace window unlock power"
+on_() {
+  local ev=${1:-} fx=${2:-}
+  [[ " $EVENTS " == *" $ev "* ]] || { echo "Events: $EVENTS" >&2; return 1; }
+  if [[ -z $fx ]]; then echo "on $ev: $(get "on${ev^}" off)"; return; fi
+  [[ " $EFFECTS " == *" $fx "* ]] || { echo "Effects: $EFFECTS" >&2; return 1; }
+  set_ "on${ev^}" "$fx"; echo "on $ev -> $fx"
+}
+effect() { ipc "$1" >/dev/null && echo "$1"; }
+
+# ---------- terminal screensaver ----------
+# The warp in a fullscreen terminal. The running engine starts it when the machine has been idle
+# for `screensaverAfter` seconds and closes it on any activity.
+saver_after() { local t; t=$(get screensaverAfter 300); (( t % 60 )) && echo "${t}s" || echo "$(( t / 60 )) minute(s)"; }
+saver_builtin_off() { omarchy-toggle-enabled screensaver-off 2>/dev/null; }
+
+saver_start() {
+  pgrep -f "warpchy-term --saver" >/dev/null && { echo "Screensaver already running."; return; }
+  local term full cmd=("$ROOT/bin/warpchy-term" --saver)
+  term=$(omarchy default terminal 2>/dev/null | awk '{print $1}'); term=${term:-foot}
+  case $term in
+    foot)      full=(foot --fullscreen --app-id warpchy-saver) ;;
+    alacritty) full=(alacritty --class warpchy-saver -o 'window.startup_mode="Fullscreen"' -e) ;;
+    kitty)     full=(kitty --class warpchy-saver --start-as=fullscreen) ;;
+    ghostty)   full=(ghostty --class=warpchy-saver --fullscreen=true -e) ;;
+    *) echo "Unsupported default terminal '$term' (foot, alacritty, kitty and ghostty work)." >&2; return 1 ;;
+  esac
+  # One fullscreen terminal per monitor: focus each monitor in turn so the window opens on it,
+  # wait for it to appear, then put focus back where it was.
+  local mons orig m n=0 i
+  mons=$(hyprctl monitors -j 2>/dev/null | jq -r '.[].name')
+  orig=$(hyprctl monitors -j 2>/dev/null | jq -r '.[]|select(.focused).name')
+  for m in $mons; do
+    hyprctl dispatch "hl.dsp.focus({ monitor = \"$m\" })" >/dev/null 2>&1
+    setsid -f "${full[@]}" "${cmd[@]}" >/dev/null 2>&1
+    n=$((n+1))
+    for i in $(seq 1 20); do
+      [[ $(hyprctl clients -j 2>/dev/null | jq '[.[]|select(.class=="warpchy-saver")]|length') -ge $n ]] && break
+      sleep 0.2
+    done
+  done
+  [[ -n $orig ]] && hyprctl dispatch "hl.dsp.focus({ monitor = \"$orig\" })" >/dev/null 2>&1
+  [[ -n $orig ]] && hyprctl dispatch "hl.dsp.focus({ window = \"class:warpchy-saver\" })" >/dev/null 2>&1
+}
+saver_stop() { pkill -f "warpchy-term --saver" 2>/dev/null && echo "Screensaver stopped." || echo "Screensaver was not running."; }
+saver() {
+  case ${1:-status} in
+    start|test) saver_start ;;
+    stop) saver_stop ;;
+    on)
+      set_ screensaver true; [[ -n ${2:-} ]] && set_ screensaverAfter $(( $2 * 60 ))
+      echo "Terminal screensaver on, after $(saver_after) idle."
+      saver_builtin_off || echo "Note: Omarchy's own screensaver is still enabled and will start first. Run 'omarchy toggle screensaver' to turn it off."
+      running || echo "Note: the screensaver is started by the engine, which isn't running (warpchy start)." ;;
+    off) set_ screensaver false; echo "Terminal screensaver off." ;;
+    status) echo "Screensaver: $(onoff screensaver false), after $(saver_after)"
+            saver_builtin_off && echo "Omarchy's built-in screensaver: off" || echo "Omarchy's built-in screensaver: on" ;;
+    *) echo "Usage: warpchy screensaver on [minutes]|off|start|stop|status" >&2; return 1 ;;
+  esac
+}
+
+# ---------- profiles ----------
+profile() {
+  case ${1:-} in
+    save) [[ -n ${2:-} ]] || { echo "Usage: warpchy profile save <name>"; return 1; }; cp "$CFG" "$PROFILES/$2.json"; echo "Saved profile $2." ;;
+    load) [[ -f $PROFILES/${2:-}.json ]] || { echo "No such profile." >&2; return 1; }; cp "$PROFILES/$2.json" "$CFG"; local d; d=$(get drive ""); [[ -n $d ]] && drive "$d" >/dev/null; echo "Loaded $2." ;;
+    delete) rm -f "$PROFILES/${2:-}.json"; echo "Deleted ${2:-}." ;;
+    list|"") ls "$PROFILES" 2>/dev/null | sed 's/\.json$//' ;;
+    shuffle) # profile shuffle <minutes|off>
+      pkill -f "warpchy-shuffle" 2>/dev/null
+      if [[ ${2:-} == off ]]; then echo "Shuffle off."; else
+        ( exec -a warpchy-shuffle bash -c "while true; do sleep \$(( ${2:-10} * 60 )); p=\$(ls '$PROFILES' | shuf -n1 | sed 's/\.json\$//'); [[ -n \$p ]] && '$(readlink -f "$0")' profile load \"\$p\" >/dev/null; done" ) >/dev/null 2>&1 &
+        disown; echo "Shuffling profiles every ${2:-10} minutes."; fi ;;
+  esac
+}
+
+doctor() {
+  local ok=1
+  for c in qs jq gum hyprctl omarchy; do command -v $c >/dev/null && echo "  ok   $c" || { echo "  MISSING $c (comes with Omarchy)"; ok=0; }; done
+  [[ -f $ENGINE/warp.frag.qsb ]] && echo "  ok   shader" || { echo "  MISSING compiled shader (engine/warp.frag.qsb)"; ok=0; }
+  command -v warpchy-helm >/dev/null && echo "  ok   app (warpchy-helm)" || echo "  --   app not installed (run ./install.sh)"
+  running && echo "  ok   engine running" || echo "  --   engine not running (warpchy start)"
+  [[ -d $THEME_DIR ]] && echo "  ok   theme installed" || echo "  --   theme not installed (run ./install.sh)"
+  autostart | sed 's/^Autostart: on/  ok   autostart on/; s/^Autostart: off/  --   autostart off (warpchy autostart on)/'
+  keybind | sed 's/^Keybinding: off.*/  --   keybinding off (warpchy keybind on)/; s/^Keybinding: \(.*\) opens.*/  ok   keybinding \1/'
+  ((ok)) && echo "All good." || { echo "Problems found."; return 1; }
+}
+
+# ---------- menu ----------
+pick() { # pick key "Prompt" label=value ...
+  local k=$1 p=$2; shift 2; local labels=() c o
+  for o in "$@"; do labels+=("${o%%=*}"); done
+  c=$(gum choose --header "$p (now: $(get "$k" default))" "${labels[@]}") || return 0
+  for o in "$@"; do [[ ${o%%=*} == "$c" ]] && set_ "$k" "${o#*=}"; done
+}
+flip() { [[ $(get "$1" "$2") == true ]] && set_ "$1" false || set_ "$1" true; }
+pause_() { gum input --placeholder "enter to continue" >/dev/null; }
+
+menu_scene() { local s; s=$(names scenes | gum choose --header "Scene (now: $(get scene hyperspace))") && scene "$s"; }
+menu_drive() { local d; d=$(names drives | gum choose --header "Drive (now: $(get drive hyperspace))") && drive "$d"; }
+
+menu_look() { while true; do
+  c=$(gum choose --header "Look" "Warp level" "Speed" "Star density" "Streak length" "Star size" "Glow" "Core light" "Tunnel" "Nebula" "Lens flare" "Flow ($(get flow out))" "Depth layers" "Camera roll" "Engine rumble" "Readout ($(onoff hud false))" "Lens" "Back") || return
+  case $c in
+    "Warp level") pick warp "Baseline warp" "Sublight=0.04" Cruise=0.45 High=0.8 Maximum=1.0 ;;
+    Speed) pick speed "Speed" Slow=0.5 Normal=1.0 Fast=1.8 "Very fast=2.6" ;;
+    "Star density") pick density "Density" Sparse=0.2 Light=0.4 Normal=0.6 Full=1.0 ;;
+    "Streak length") pick streak "Streaks" Short=0.4 Normal=1.0 Long=1.6 "Very long=2.4" ;;
+    "Star size") pick size "Star size" Fine=0.6 Normal=1.0 Large=1.6 Huge=2.4 ;;
+    Glow) pick glow "Glow" Off=0 Soft=0.4 Normal=0.8 Strong=1.6 ;;
+    "Core light") pick core "Light at the vanishing point" Off=0 Dim=0.5 Normal=1.0 Blinding=2.0 ;;
+    Tunnel) pick tunnel "Energy tunnel" Off=0 Faint=0.3 Normal=0.75 Full=1.0 ;;
+    Nebula) pick nebula "Nebula clouds" Off=0 Faint=0.25 Normal=0.5 Thick=0.9 ;;
+    "Lens flare") pick flare "Anamorphic flare" Off=0 Subtle=0.3 Normal=0.6 Strong=1.0 ;;
+    Flow*) pick flow "Direction of travel" "Toward you=out" "Away from you=in" "Left=left" "Right=right" "Up=up" "Down=down" ;;
+    "Depth layers") pick layers "Layers" "1=1" "2=2" "3=3" "4=4" "5=5" ;;
+    "Camera roll") pick roll "Roll" Off=0 Slow=0.4 Medium=1.0 Fast=2.0 ;;
+    "Engine rumble") pick rumble "Camera shake at warp" Off=0 Subtle=0.15 Normal=0.4 Heavy=1.0 ;;
+    Readout*) flip hud false ;;
+    Lens) menu_lens ;;
+    Back) return ;;
+  esac; done; }
+
+menu_lens() { while true; do
+  c=$(gum choose --header "Lens" "Quick preset" "Chromatic aberration (now: $(get aberration 0.2))" "Vignette (now: $(get vignette 0.3))" "Scanlines (now: $(get scanlines 0))" "Film grain (now: $(get grain 0))" "Back") || return
+  case $c in
+    "Quick preset") p=$(gum choose Off Mild Full) && lens "${p,,}" ;;
+    Chromatic*) pick aberration "Aberration" Off=0 Subtle=0.2 Medium=0.5 Strong=1.0 ;;
+    Vignette*) pick vignette "Edge darkening" Off=0 Soft=0.3 Strong=0.6 Heavy=0.9 ;;
+    Scanlines*) pick scanlines "Scanlines" Off=0 Faint=0.12 Medium=0.25 Strong=0.4 ;;
+    Film*) pick grain "Grain" Off=0 Light=0.15 Medium=0.4 Heavy=0.8 ;;
+    Back) return ;;
+  esac; done; }
+
+menu_color() {
+  c=$(gum choose --header "Color (drive: $(get drive hyperspace))" "Choose a drive" "Custom star color" "Custom accent colors" "Night shift ($(onoff nightShift false))") || return
+  case $c in
+    "Choose a drive") menu_drive ;;
+    "Custom star color") v=$(gum input --placeholder "hex, e.g. cfe6ff") && [[ $v =~ ^#?[0-9a-fA-F]{6}$ ]] && set_ color "${v#\#}" ;;
+    "Custom accent colors") a=$(gum input --placeholder "accent A hex") && [[ $a =~ ^#?[0-9a-fA-F]{6}$ ]] && set_ accentA "${a#\#}"; b=$(gum input --placeholder "accent B hex") && [[ $b =~ ^#?[0-9a-fA-F]{6}$ ]] && set_ accentB "${b#\#}" ;;
+    Night*) flip nightShift false ;;
+  esac; }
+
+menu_triggers() { while true; do
+  c=$(gum choose --header "Triggers: pick an event, then the effect it fires" \
+     "A notification arrives (now: $(get onNotify pulse))" "You switch workspace (now: $(get onWorkspace pulse))" "A window opens (now: $(get onWindow off))" \
+     "You unlock the screen (now: $(get onUnlock off))" "Power plugged or unplugged (now: $(get onPower off))" "Effect strength ($(get effectStrength 1))" "Try an effect now" "Back") || return
+  fx=("Nothing=off" "Warp pulse=pulse" "Flash=flash" "Hyperspace jump=jump" "Shake=shake" "Drop out of warp=dropout" "Red alert=alert")
+  case $c in
+    A\ notif*) pick onNotify "Notification fires" "${fx[@]}" ;; You\ switch*) pick onWorkspace "Workspace switch fires" "${fx[@]}" ;;
+    A\ window*) pick onWindow "New window fires" "${fx[@]}" ;; You\ unlock*) pick onUnlock "Unlock fires" "${fx[@]}" ;;
+    Power*) pick onPower "Plug or unplug fires" "${fx[@]}" ;;
+    Effect*) pick effectStrength "How strong effects are" Subtle=0.4 Normal=1.0 Strong=1.6 ;;
+    "Try an effect now") e=$(printf '%s\n' pulse flash jump shake dropout alert | gum choose) && effect "$e" ;;
+    Back) return ;;
+  esac; done; }
+
+menu_reactions() { while true; do
+  c=$(gum choose --header "Reactions (the warp follows your machine)" \
+     "CPU load raises warp ($(onoff reactCpu false))" "Network traffic raises warp ($(onoff reactNet false))" "Low battery: red alert ($(onoff reactBattery true))" \
+     "Idle: full warp ($(onoff reactIdle false))" "Cinematic: drop out now and then ($(onoff cycle false))" "Battery threshold ($(get batteryLow 20)%)" "Back") || return
+  case $c in
+    CPU*) flip reactCpu false ;; Network*) flip reactNet false ;; Low\ battery*) flip reactBattery true ;;
+    Idle*) flip reactIdle false; [[ $(get reactIdle false) == true ]] && pick idleAfter "Warp up after idle for" "1 minute=60" "2 minutes=120" "5 minutes=300" "15 minutes=900" ;;
+    Cinematic*) flip cycle false; [[ $(get cycle false) == true ]] && { pick cycleEvery "Every" "30 seconds=30" "1 minute=60" "3 minutes=180" "10 minutes=600"; pick cycleEffect "Doing a" "Drop out=dropout" "Hyperspace jump=jump"; } ;;
+    Battery*) pick batteryLow "Red alert below" "10%=10" "20%=20" "30%=30" "50%=50" ;;
+    Back) return ;;
+  esac; done; }
+
+menu_perf() { while true; do
+  c=$(gum choose --header "Performance & pausing" "Frame rate cap (now: $(get fps 0))" "Pause when a window is fullscreen ($(onoff pauseFullscreen true))" "Pause when locked ($(onoff pauseLocked true))" "Back") || return
+  case $c in
+    Frame*) pick fps "Frame rate" "Match display=0" "30 fps=30" "60 fps=60" ;;
+    *fullscreen*) flip pauseFullscreen true ;; *locked*) flip pauseLocked true ;; Back) return ;;
+  esac; done; }
+
+menu_profiles() {
+  c=$(gum choose --header "Profiles" "Save current…" "Load…" "Delete…" "Shuffle every N minutes…" "Stop shuffling") || return
+  case $c in
+    "Save current…") n=$(gum input --placeholder "profile name") && [[ -n $n ]] && profile save "$n" ;;
+    "Load…") n=$(profile list | gum choose) && profile load "$n" ;;
+    "Delete…") n=$(profile list | gum choose) && profile delete "$n" ;;
+    Shuffle*) m=$(gum choose 5 10 30 60) && profile shuffle "$m" ;; "Stop shuffling") profile shuffle off ;;
+  esac; }
+
+menu_engine() {
+  c=$(gum choose --header "Engine ($(running && echo running || echo stopped), autostart $(autostart | sed 's/.*: //'))" Start Stop Restart "Autostart on" "Autostart off" "Screensaver ($(onoff screensaver false))" "Try the screensaver now" Doctor) || return
+  case $c in Start) start ;; Stop) stop ;; Restart) stop; sleep 1; start ;; "Autostart on") autostart on ;; "Autostart off") autostart off ;;
+    Screensaver*) if [[ $(get screensaver false) == true ]]; then saver off; else m=$(gum choose --header "Start after idle for" "2 minutes=2" "5 minutes=5" "10 minutes=10" "15 minutes=15") && saver on "${m##*=}"; fi; pause_ ;;
+    "Try the screensaver now") saver_start ;; Doctor) doctor; pause_ ;; esac; }
+
+menu() { while true; do
+  c=$(gum choose --header "Warpchy  ·  $(get scene hyperspace)  ·  $(get drive hyperspace) drive  ·  engine $(running && echo on || echo off)" \
+    "Scene" "Drive & colors" "Look" "Triggers" "Reactions" "Performance" "Profiles" "Engine" "Engage / jump" "Reset to defaults" "Quit") || exit 0
+  case $c in
+    Scene) menu_scene ;; "Drive & colors") menu_color ;; Look) menu_look ;; Triggers) menu_triggers ;;
+    Reactions) menu_reactions ;; Performance) menu_perf ;; Profiles) menu_profiles ;; Engine) menu_engine ;;
+    "Engage / jump") e=$(printf '%s\n' jump engage disengage pulse flash shake dropout alert | gum choose) && effect "$e" ;;
+    "Reset to defaults") gum confirm "Reset every setting?" && echo '{}' >"$CFG" ;;
+    Quit) exit 0 ;;
+  esac; done; }
+
+usage() { cat <<H
+warpchy — live warp-drive wallpaper and theme control
+  warpchy                       interactive menu
+  warpchy start|stop|restart|status
+  warpchy drive <name>          recolor the wallpaper and the whole desktop ($(names drives | tr '\n' ' '))
+  warpchy scene <name>          a look: $(names scenes | tr '\n' ' ')
+  warpchy jump|pulse|flash|shake|dropout|alert   fire an effect now
+  warpchy engage|disengage      hold full warp until released
+  warpchy on <event> <effect>   events: $EVENTS; effects: $EFFECTS
+  warpchy set <key> <value>  / get <key> / unset <key> / show   (e.g. set warp 0.9, set flow left)
+  warpchy lens off|mild|full    aberration, vignette, scanlines, grain
+  warpchy term                  the warp in this terminal (q to quit)
+  warpchy screensaver on [min]|off|start|stop|status
+  warpchy profile save|load|delete|list <name>  /  profile shuffle <minutes|off>
+  warpchy keybind on|off|set "SUPER + SHIFT + W"   the key that opens the app
+  warpchy autostart [on|off]
+  warpchy doctor | version
+Changes apply instantly while the engine runs.
+H
+}
+
+case ${1:-} in
+  "") command -v gum >/dev/null || { usage; exit 0; }; menu ;;
+  start) start ;; stop) stop ;; restart) stop; sleep 1; start ;;
+  status) running && echo "Engine: running" || echo "Engine: stopped"; autostart ;;
+  drive) drive "${2:-}" ;; scene) scene "${2:-}" ;;
+  jump|pulse|flash|shake|dropout|alert|engage|disengage) effect "$1" ;;
+  on) on_ "${2:-}" "${3:-}" ;;
+  lens) lens "${2:-}" ;;
+  keybind) keybind "${2:-status}" "${3:-}" "${4:-}" ;;
+  version|--version|-v) echo "warpchy $(cat "$ROOT/VERSION" 2>/dev/null || echo dev)" ;;
+  term) shift; exec "$ROOT/bin/warpchy-term" "$@" ;;
+  screensaver) saver "${2:-status}" "${3:-}" ;;
+  set) set_ "${2:?key}" "${3:?value}" ;; get) get "${2:?key}" ;; unset) unset_ "${2:?key}" ;; show) jq . "$CFG" ;;
+  list) names "${2:-scenes}" ;;
+  profile) shift; profile "$@" ;; autostart) autostart "${2:-}" ;; doctor) doctor ;;
+  -h|--help|help) usage ;;
+  *) echo "Unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac

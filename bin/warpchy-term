@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""warpchy-term: the Warpchy warp drive in a terminal. Reads the same config as the wallpaper.
+
+  warpchy-term            run until q, Esc or Ctrl-C
+  warpchy-term --saver    screensaver: any key or mouse movement exits
+"""
+import json, math, os, random, select, shutil, signal, sys, termios, time, tty
+
+CONFIG = os.path.expanduser("~/.config/warpchy/config.json")
+SAVER = "--saver" in sys.argv
+
+
+def load_config():
+    try:
+        with open(CONFIG) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def rgb(hexstr, default):
+    h = (hexstr or default).lstrip("#")
+    try:
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return rgb(default, default)
+
+
+def lerp(a, b, t):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+class Star:
+    __slots__ = ("a", "z", "h", "c")
+
+    def __init__(self, cfg_cols, first=False):
+        self.a = random.random() * math.tau
+        self.z = random.random() if first else random.random() * 0.15
+        self.h = random.random()
+        self.c = random.choice(cfg_cols)
+
+
+def main():
+    cfg = load_config()
+    out = sys.stdout
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    resized = [True]
+    signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
+
+    def restore(*_):
+        out.write("\x1b[?25h\x1b[?1049l\x1b[0m")
+        out.flush()
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+    signal.signal(signal.SIGTERM, lambda *_: (restore(), sys.exit(0)))
+    tty.setcbreak(fd)
+    out.write("\x1b[?1049h\x1b[?25l\x1b[2J" + ("\x1b[?1003h\x1b[?1006h" if SAVER else ""))
+    out.flush()
+
+    star_col = rgb(cfg.get("color"), "cfe6ff")
+    cols = [star_col, lerp(star_col, (255, 255, 255), 0.5),
+            rgb(cfg.get("accentA"), "6fa8ff"), rgb(cfg.get("accentB"), "ffd9a0")]
+    weights = [star_col] * 6 + cols[1:2] * 3 + cols[2:]
+    warp = float(cfg.get("warp", 0.85))
+    speed = float(cfg.get("speed", 1.0))
+    density = float(cfg.get("density", 0.6))
+    streak = float(cfg.get("streak", 1.0))
+    n = int(150 + 600 * density)
+    stars = [Star(weights, True) for _ in range(n)]
+    start = time.time()
+    last = start
+    cw = ch = 0
+    try:
+        while True:
+            r, _, _ = select.select([sys.stdin], [], [], 1 / 30)
+            if r:
+                data = os.read(fd, 64)
+                if SAVER:
+                    # In a saver the first moments after launch may carry the pointer move that
+                    # started it, so ignore input for a second.
+                    if time.time() - start > 1.0:
+                        break
+                elif b"q" in data or b"\x1b" == data[:1] and len(data) == 1 or b"\x03" in data:
+                    break
+            if resized[0]:
+                cw, ch = shutil.get_terminal_size()
+                out.write("\x1b[2J")
+                resized[0] = False
+            now = time.time()
+            dt = now - last
+            last = now
+            v = (0.05 + 0.9 * warp ** 1.6) * speed
+            cx, cy = cw / 2, ch / 2
+            buf = []
+            buf.append("\x1b[2J")
+            for s in stars:
+                z0 = s.z
+                s.z += dt * v * (0.35 + s.h * 0.4)
+                zr = lambda z: z ** 2.2
+                r1 = zr(s.z) * max(cw, ch * 2) * 0.62
+                tail = warp * streak * (0.5 + s.h) * (2 + r1 * 0.35)
+                r0 = max(0.0, r1 - tail)
+                if r1 > max(cw, ch * 2) * 0.7:
+                    s.__init__(weights)
+                    continue
+                steps = max(1, int(r1 - r0))
+                ca, sa = math.cos(s.a), math.sin(s.a)
+                for i in range(steps + 1):
+                    r = r1 - i
+                    if r < 1:
+                        break
+                    x = int(cx + ca * r)
+                    y = int(cy + sa * r * 0.5)
+                    if 0 <= x < cw and 0 <= y < ch:
+                        k = i / max(1, steps)
+                        fade = (1 - k) * min(1, s.z * 4)
+                        c = lerp((0, 0, 0), lerp(s.c, (255, 255, 255), 0.5 * (1 - k)), fade)
+                        glyph = "●" if (i == 0 and warp < 0.3) else ("█" if i == 0 else ("▓" if k < 0.3 else "░" if k > 0.7 else "▒"))
+                        if warp < 0.3 and i > 0:
+                            break
+                        buf.append("\x1b[%d;%dH\x1b[38;2;%d;%d;%dm%s" % (y + 1, x + 1, c[0], c[1], c[2], glyph))
+            out.write("".join(buf))
+            out.flush()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if SAVER:
+            out.write("\x1b[?1003l\x1b[?1006l")
+        restore()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Warpchy Helm
+Comment=Customize the live warp-drive wallpaper and theme
+Exec=warpchy-helm
+Icon=warpchy-helm
+Terminal=false
+Categories=Utility;Settings;
+StartupWMClass=warpchy-helm

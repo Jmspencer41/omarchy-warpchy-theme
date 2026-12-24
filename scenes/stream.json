@@ -1,0 +1,18 @@
+{
+  "scene": "stream",
+  "flow": "left",
+  "tunnel": 0,
+  "twist": 0,
+  "streak": 1.0,
+  "core": 0,
+  "flare": 0,
+  "nebula": 0.15,
+  "aberration": 0.1,
+  "density": 0.5,
+  "layers": 4,
+  "roll": 0,
+  "rumble": 0,
+  "warp": 0.9,
+  "centerX": 0.5,
+  "centerY": 0.5
+}
