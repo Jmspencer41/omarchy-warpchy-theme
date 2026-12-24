@@ -7,12 +7,12 @@ ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 CLI="$ROOT/bin/warpchy"; THEME_DIR="$HOME/.config/omarchy/themes/warpchy"
 "$CLI" screensaver stop >/dev/null 2>&1; "$CLI" stop >/dev/null 2>&1
 "$CLI" keybind off >/dev/null 2>&1; "$CLI" autostart off >/dev/null 2>&1
-rm -f "$HOME/.local/bin/warpchy" "$HOME/.local/bin/warpchy-helm" \
+rm -f "$HOME/.config/omarchy/hooks/theme-set.d/warpchy-keybind" "$HOME/.local/bin/warpchy" "$HOME/.local/bin/warpchy-helm" \
       "$HOME/.local/share/applications/warpchy-helm.desktop" \
       "$HOME/.local/share/icons/hicolor/scalable/apps/warpchy-helm.svg" \
       "$HOME/.local/share/licenses/warpchy-helm/LICENSE"
 rmdir "$HOME/.local/share/licenses/warpchy-helm" 2>/dev/null
-echo "Removed the command, app, keybinding and autostart."
+echo "Removed the command, app, keybinding, autostart and hook."
 if [[ ${1:-} == --purge ]]; then
   rm -rf "$HOME/.config/warpchy"
   if [[ $(omarchy theme current 2>/dev/null) == "Warpchy" ]]; then

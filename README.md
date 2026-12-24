@@ -49,7 +49,8 @@ Nothing outside this list, and `./uninstall.sh` reverses all of it:
 5. A keybinding that opens the app: `Super + Shift + W`, or `Super + Ctrl + W` / `Super + Alt + W` if
    that is taken. It never replaces an existing binding. Marked `-- warpchy-keybind` in
    `~/.config/hypr/bindings.lua` (backed up first). Change it with `warpchy keybind set "SUPER + ALT + W"`.
-6. One line in `~/.config/hypr/autostart.lua`, marked `-- warpchy-autostart`.
+6. A theme-change hook, `~/.config/omarchy/hooks/theme-set.d/warpchy-keybind`.
+7. One line in `~/.config/hypr/autostart.lua`, marked `-- warpchy-autostart`.
 
 ## Using it
 

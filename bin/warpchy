@@ -36,33 +36,60 @@ autostart() {
 }
 
 # ---------- keybinding ----------
-BINDINGS="$HOME/.config/hypr/bindings.lua"; KMARK='-- warpchy-keybind'
-keybind_key() { sed -n "s|^o.bind(\"\([^\"]*\)\", \"Warpchy Helm\".*$KMARK.*|\1|p" "$BINDINGS" 2>/dev/null | head -1; }
+# The key is bound only while the Warpchy theme is the current one. A theme-change hook runs
+# `warpchy keybind sync` on every theme switch, which adds or removes the line in bindings.lua. The
+# chosen key is remembered in ~/.config/warpchy/keybind ("off" means never bind), so it survives while
+# the line is gone and comes back with the theme.
+BINDINGS="$HOME/.config/hypr/bindings.lua"; KMARK='-- warpchy-keybind'; KEYFILE="$CFGDIR/keybind"; THEME_SLUG=warpchy
+current_slug() { omarchy theme current 2>/dev/null | tr 'A-Z ' 'a-z-'; }
+bound_key() { sed -n "s|^o.bind(\"\([^\"]*\)\", \"Warpchy Helm\".*$KMARK.*|\1|p" "$BINDINGS" 2>/dev/null | head -1; }
+keybind_key() { # the chosen key: the saved one, else whatever an older install left in bindings.lua
+  local k; k=$(cat "$KEYFILE" 2>/dev/null); [[ $k == off ]] && return 0
+  [[ -n $k ]] && { echo "$k"; return 0; }
+  k=$(bound_key); [[ -n $k ]] && { echo "$k" >"$KEYFILE"; echo "$k"; }; return 0; }   # remember an older install's key
+keybind_conflict() { grep -rhF "\"$1\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null | grep -v -F -e "$KMARK" | grep -v '^[[:space:]]*--' | grep -v "warpchy-helm" | head -1; }
+keybind_unbind() { [[ -f $BINDINGS ]] && sed -i "\|$KMARK|d" "$BINDINGS"; return 0; }
+keybind_bind() {
+  local key=$1; [[ -f $BINDINGS ]] || return 1
+  [[ $(bound_key) == "$key" ]] && return 0
+  # One backup, the first time we ever touch the file, and another before replacing a hand-made binding.
+  if [[ ! -e $CFGDIR/.bindings-backup ]] || grep -q "Warpchy Helm" <(grep -vF -e "$KMARK" "$BINDINGS"); then
+    cp "$BINDINGS" "$BINDINGS.bak.$(date +%s)"; touch "$CFGDIR/.bindings-backup"; fi
+  sed -i -e "\|$KMARK|d" -e '/Warpchy Helm/d' "$BINDINGS"
+  printf '\n%s\no.bind("%s", "Warpchy Helm", { launch = "warpchy-helm", focus = "^warpchy-helm$" }) %s\n' \
+    "-- Warpchy Helm: opens the warpchy settings $KMARK" "$key" "$KMARK" >>"$BINDINGS"
+}
+notify() { command -v omarchy-notification-send >/dev/null && omarchy-notification-send "$1" "$2" || notify-send "$1" "$2" 2>/dev/null; return 0; }
+keybind_sync() { # keybind_sync [theme]: bind the key if this theme is current, unbind it otherwise
+  local theme key; theme=$(echo "${1:-$(current_slug)}" | tr 'A-Z ' 'a-z-'); key=$(keybind_key)
+  if [[ -n $key && $theme == "$THEME_SLUG" ]]; then
+    [[ $(bound_key) == "$key" ]] || { keybind_bind "$key" && notify "Warpchy" "$key opens Warpchy Helm"; }
+  else keybind_unbind; fi
+}
 keybind() {
   case ${1:-status} in
     on|set)
       local key=${2:-$(keybind_key)} other
       # Not chosen yet: take the first of these that nothing else uses.
       if [[ -z $key ]]; then
-        for key in "SUPER + SHIFT + W" "SUPER + CTRL + W" "SUPER + ALT + W"; do
-          grep -rqF "\"$key\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null || break
-        done
+        for key in "SUPER + SHIFT + W" "SUPER + CTRL + W" "SUPER + ALT + W"; do [[ -z $(keybind_conflict "$key") ]] && break; done
       fi
       [[ -f $BINDINGS ]] || { echo "No $BINDINGS; is this an Omarchy install?" >&2; return 1; }
       # Refuse a key something else already uses, so a default shortcut is never silently replaced.
-      other=$(grep -rhF "\"$key\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null | grep -v -F -e "$KMARK" | grep -v '^[[:space:]]*--' | grep -v "warpchy-helm" | head -1)
+      other=$(keybind_conflict "$key")
       if [[ -n $other && ${3:-} != force && $key != "$(keybind_key)" ]]; then
         echo "$key is already bound: $other" >&2
         echo "Pick another (warpchy keybind set \"SUPER + ALT + W\"), or use it anyway: warpchy keybind set \"$key\" force" >&2; return 1
       fi
-      # One backup the first time we touch the file, or when replacing a hand-made binding.
-      if ! grep -qF -e "$KMARK" "$BINDINGS" || grep -q "Warpchy Helm" <(grep -vF -e "$KMARK" "$BINDINGS"); then cp "$BINDINGS" "$BINDINGS.bak.$(date +%s)"; fi
-      sed -i -e "\|$KMARK|d" -e '/Warpchy Helm/d' "$BINDINGS"
-      printf '\n%s\no.bind("%s", "Warpchy Helm", { launch = "warpchy-helm", focus = "^warpchy-helm$" }) %s\n' \
-        "-- Warpchy Helm: opens the warp-drive settings $KMARK" "$key" "$KMARK" >>"$BINDINGS"
-      echo "Keybinding on: $key opens Warpchy Helm." ;;
-    off) [[ -f $BINDINGS ]] && sed -i "\|$KMARK|d" "$BINDINGS"; echo "Keybinding off." ;;
-    *) local k; k=$(keybind_key); [[ -n $k ]] && echo "Keybinding: $k opens Warpchy Helm" || echo "Keybinding: off (warpchy keybind on)" ;;
+      echo "$key" >"$KEYFILE"
+      if [[ $(current_slug) == "$THEME_SLUG" ]]; then keybind_bind "$key"; echo "Keybinding on: $key opens Warpchy Helm."
+      else echo "Keybinding saved: $key opens Warpchy Helm whenever the Warpchy theme is active."; fi ;;
+    off) echo off >"$KEYFILE"; keybind_unbind; echo "Keybinding off." ;;
+    sync) keybind_sync "${2:-}" ;;
+    *) local k; k=$(keybind_key)
+       if [[ -z $k ]]; then echo "Keybinding: off (warpchy keybind on)"
+       elif [[ $(bound_key) == "$k" ]]; then echo "Keybinding: $k opens Warpchy Helm (active)"
+       else echo "Keybinding: $k opens Warpchy Helm (bound while the Warpchy theme is active)"; fi ;;
   esac
 }
 
@@ -181,10 +208,11 @@ doctor() {
   for c in qs jq gum hyprctl omarchy; do command -v $c >/dev/null && echo "  ok   $c" || { echo "  MISSING $c (comes with Omarchy)"; ok=0; }; done
   [[ -f $ENGINE/warp.frag.qsb ]] && echo "  ok   shader" || { echo "  MISSING compiled shader (engine/warp.frag.qsb)"; ok=0; }
   command -v warpchy-helm >/dev/null && echo "  ok   app (warpchy-helm)" || echo "  --   app not installed (run ./install.sh)"
+  [[ -x $HOME/.config/omarchy/hooks/theme-set.d/warpchy-keybind ]] && echo "  ok   theme-set hook" || echo "  --   theme-set hook missing (run ./install.sh): the keybinding won't follow the theme"
   running && echo "  ok   engine running" || echo "  --   engine not running (warpchy start)"
   [[ -d $THEME_DIR ]] && echo "  ok   theme installed" || echo "  --   theme not installed (run ./install.sh)"
   autostart | sed 's/^Autostart: on/  ok   autostart on/; s/^Autostart: off/  --   autostart off (warpchy autostart on)/'
-  keybind | sed 's/^Keybinding: off.*/  --   keybinding off (warpchy keybind on)/; s/^Keybinding: \(.*\) opens.*/  ok   keybinding \1/'
+  keybind | sed 's/^Keybinding: off.*/  --   keybinding off (warpchy keybind on)/; s/^Keybinding: \(.*\) opens .*(\(.*\))$/  ok   keybinding \1 (\2)/'
   ((ok)) && echo "All good." || { echo "Problems found."; return 1; }
 }
 

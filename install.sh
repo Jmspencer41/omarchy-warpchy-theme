@@ -72,7 +72,11 @@ if ((APP)); then
   fi
 fi
 
-# ---- 6. Keybinding and autostart
+# ---- 6. Keybinding (bound only while the Warpchy theme is active) and autostart
+hook=$(mktemp -d)/warpchy-keybind
+printf '#!/bin/bash\n# Installed by Warpchy: binds the Warpchy Helm key only while the Warpchy theme is active.\n"$HOME/.local/bin/warpchy" keybind sync "${1:-}" >/dev/null 2>&1\nexit 0\n' >"$hook"
+omarchy hook install theme-set "$hook" >/dev/null && say "Installed the theme-change hook (keeps the keybinding tied to the theme)"
+rm -rf "$(dirname "$hook")"
 if ((KEYBIND)); then warpchy keybind on || warn "Keybinding skipped (see above). Choose one with: warpchy keybind set \"SUPER + ALT + W\""; fi
 ((AUTOSTART)) && warpchy autostart on
 
@@ -86,6 +90,7 @@ if ((APPLY)); then
 elif [[ -z $have_drive ]]; then
   WARPCHY_NO_THEME=1 warpchy drive hyperspace >/dev/null     # colors for the engine only
 fi
+warpchy keybind sync >/dev/null 2>&1 || true
 ((START)) && { say "Starting the warp drive"; warpchy start; }
 
 key=$(warpchy keybind | sed -n 's/^Keybinding: \(.*\) opens.*/\1/p')
@@ -93,5 +98,9 @@ echo
 if ((START)); then echo "Done. Warp drive engaged."; else echo "Done. Start it with: warpchy start"; fi
 echo "  warpchy             settings menu in the terminal"
 ((APP_OK)) && echo "  warpchy-helm        the settings app${key:+  ($key)}"
+if [[ -n $key ]]; then
+  echo "  Keybinding: $key opens Warpchy Helm (only while the Warpchy theme is active)"
+  omarchy-notification-send "Warpchy installed" "Press $key to open Warpchy Helm. It works while the Warpchy theme is active." 2>/dev/null || true
+fi
 echo "  warpchy jump        try a hyperspace jump"
 echo "  warpchy doctor      check that everything is in place"
