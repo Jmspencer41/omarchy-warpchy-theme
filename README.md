@@ -6,6 +6,9 @@ warp tunnel, wormhole, a sideways stream...) and a **drive** (a palette that rec
 desktop), make workspace switches, notifications and other events fire jumps and flashes, and change
 every detail from a terminal menu or a desktop app.
 
+> **Installed this from the Omarchy Theme Marketplace?** That only brings the colors and wallpapers.
+> For the live warp drive, the `warpchy` command and the app, run `~/.config/omarchy/themes/warpchy/install.sh` once.
+
 ![Warpchy: warp drive](docs/wall-warp.jpg)
 
 > Warpchy is an independent, open-source project. It is **not affiliated with, endorsed by or connected
