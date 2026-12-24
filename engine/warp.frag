@@ -78,7 +78,7 @@ vec3 starLayer(vec2 q, float li, float nl, float aspect) {
         rowId = floor(u); fu = fract(u);
         cellW = TAU * max(r, 1e-3) / N;
         alongPos = r;
-        headMax = 2.7;
+        headMax = max(2.7, length(vec2(aspect, 1.0)) * 1.15);   // reach the corners of ultrawide screens
     } else {
         bool horiz = flow < 3.5;
         float ac = horiz ? 1.0 : aspect;              // extent of the "across" axis
@@ -129,10 +129,10 @@ vec3 starLayer(vec2 q, float li, float nl, float aspect) {
     float tw = mix(1.0, 0.75 + 0.25 * sin(time * (1.0 + 3.0 * h2) + h1 * TAU), 1.0 - warp);
     I *= (0.35 + 0.9 * (radial ? z : (0.4 + 0.6 * k))) * fadeIn * fadeOut * tw;
 
-    vec3 col = mix(colStar.rgb, colA.rgb, 0.42);
+    vec3 col = mix(colStar.rgb, colA.rgb, 0.62);
     if (h4 < accentPct) col = mix(col, (h4 < accentPct * 0.5 ? colA.rgb : colB.rgb), 0.85);
     // hot white head, tinted tail
-    col = mix(col, vec3(1.0), 0.55 * exp(-5.0 * body));
+    col = mix(col, vec3(1.0), 0.3 * exp(-5.0 * body));
     return col * I;
 }
 
@@ -160,7 +160,7 @@ vec3 tunnelLayer(vec2 q) {
     I *= smoothstep(0.0, 0.45, r) * (0.35 + 0.65 * smoothstep(0.2, 1.4, r));
     vec3 col = mix(colA.rgb, colB.rgb, smoothstep(0.3, 0.8, m));
     col = mix(col, vec3(1.0), 0.25 * bands);
-    return col * I * tunnel * warp * warp * 1.9;
+    return col * I * tunnel * warp * warp * 1.3;
 }
 
 vec3 scene(vec2 q, float aspect) {
@@ -203,12 +203,14 @@ void main() {
 
     float r = length(q);
     col += vec3(1.0) * flash * (0.35 + 0.65 * exp(-r * 1.4));
-    col += colAlert.rgb * alert * (0.1 + 0.5 * smoothstep(0.3, 1.8, r));
+    col += colAlert.rgb * alert * (0.08 + 0.32 * smoothstep(0.3, 1.8, r));
 
     col *= 1.0 - vignette * smoothstep(0.55, 1.7, length((uv - 0.5) * vec2(aspect, 1.0) * 2.0));
     col *= 1.0 - scan * 0.5 * (0.5 + 0.5 * sin(uv.y * res.y * 3.14159));
     col += (h21(uv * res + fract(time)) - 0.5) * grain * 0.12;
 
     col = 1.0 - exp(-col * 1.35);            // soft shoulder instead of a hard clip
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(vec3(lum), col, 1.25);          // the shoulder desaturates, so give some back
     fragColor = vec4(max(col, 0.0), 1.0) * qt_Opacity;
 }

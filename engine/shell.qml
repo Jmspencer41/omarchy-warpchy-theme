@@ -196,14 +196,14 @@ ShellRoot {
   IdleMonitor {
     enabled: root.opt("screensaver", false) && !root.locked
     timeout: Math.max(30, root.opt("screensaverAfter", 300))
-    respectInhibitors: true
+    respectInhibitors: root.opt("screensaverRespectInhibitors", true)
     onIsIdleChanged: {
       if (isIdle) {
         root.saverSince = Date.now()
         saverStart.running = true
-      } else if (Date.now() - root.saverSince > 6000) {
+      } else if (Date.now() - root.saverSince > 15000) {
         // Opening a window per monitor moves the pointer, which looks like activity. Ignore that
-        // for a few seconds; the terminal itself still closes on any key or click.
+        // for a while; the terminal itself still closes on any key or click.
         saverStop.running = true
       }
     }

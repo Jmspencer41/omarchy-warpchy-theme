@@ -179,6 +179,7 @@ Stored in `~/.config/warpchy/config.json`; any key works with `warpchy set <key>
 | `cycle` `cycleEvery` `cycleEffect` | Cinematic mode | `false`, 90, `dropout` |
 | `nightShift` `nightColor` | Amber tint in the evening | `false`, `ffb86b` |
 | `screensaver` `screensaverAfter` | Terminal screensaver, seconds idle (min 30) | off, 300 |
+| `screensaverRespectInhibitors` | Don't start while something (a video, a call) inhibits idle | `true` |
 | `fps` | Frame cap, 0 matches the display | 0 |
 | `pauseFullscreen` `pauseLocked` | Pause when covered by a fullscreen window / the lock screen | `true` |
 
