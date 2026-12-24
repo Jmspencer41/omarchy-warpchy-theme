@@ -9,7 +9,9 @@ every detail from a terminal menu or a desktop app.
 > **Installed this from the Omarchy Theme Marketplace?** That only brings the colors and wallpapers.
 > For the live warp drive, the `warpchy` command and the app, run `~/.config/omarchy/themes/warpchy/install.sh` once.
 
-![Warpchy: warp drive](docs/wall-warp.jpg)
+![Warpchy on a desktop](docs/desktop.png)
+
+![A hyperspace jump](docs/gif/jump.gif)
 
 > Warpchy is an independent, open-source project. It is **not affiliated with, endorsed by or connected
 > to any film, television series, studio or rights holder.** The shader, palettes and wallpapers are
@@ -71,7 +73,7 @@ Nothing outside this list, and `./uninstall.sh` reverses all of it:
 The app, the menu and `warpchy set` all edit one file, `~/.config/warpchy/config.json`, and the engine
 reloads it the moment it changes. There is no apply button.
 
-![Warpchy Helm: scenes](docs/app-scene.png)
+![Warpchy Helm: scenes](docs/app/scene.png)
 
 ## Scenes and drives
 
@@ -81,13 +83,35 @@ apps). They combine freely.
 
 | Hyperspace | Warp | Tachyon | Redshift |
 | :---: | :---: | :---: | :---: |
-| ![](docs/wall-hyperspace.jpg) | ![](docs/wall-warp.jpg) | ![](docs/wall-tachyon.jpg) | ![](docs/wall-redshift.jpg) |
+| ![](docs/gallery/drive-hyperspace.jpg) | ![](docs/gallery/drive-warp.jpg) | ![](docs/gallery/drive-tachyon.jpg) | ![](docs/gallery/drive-redshift.jpg) |
+| **Amber** | **Verdant** | **Neon** | **Void** |
+| ![](docs/gallery/drive-amber.jpg) | ![](docs/gallery/drive-verdant.jpg) | ![](docs/gallery/drive-neon.jpg) | ![](docs/gallery/drive-void.jpg) |
 
-| Amber | Verdant | Neon | Void |
+![Cycling through the drives](docs/gif/drives.gif)
+
+The seven scenes, all in one drive:
+
+| Hyperspace | Warp | Wormhole | Stream |
 | :---: | :---: | :---: | :---: |
-| ![](docs/wall-amber.jpg) | ![](docs/wall-verdant.jpg) | ![](docs/wall-neon.jpg) | ![](docs/wall-void.jpg) |
+| ![](docs/gallery/scene-hyperspace.jpg) | ![](docs/gallery/scene-warp.jpg) | ![](docs/gallery/scene-wormhole.jpg) | ![](docs/gallery/scene-stream.jpg) |
+| Ascent | Reverse | Drift | |
+| ![](docs/gallery/scene-ascent.jpg) | ![](docs/gallery/scene-reverse.jpg) | ![](docs/gallery/scene-drift.jpg) | |
 
-![Drives in the app](docs/app-drives.png)
+![Cycling through the scenes](docs/gif/scenes.gif)
+
+Every setting is yours to change. A few looks made only with sliders:
+
+| Tunnel and twist | Dense, long streaks | Sparse, big and bright | Scanlines, grain, aberration |
+| :---: | :---: | :---: | :---: |
+| ![](docs/gallery/tweak-tunnel-twist.jpg) | ![](docs/gallery/tweak-dense-long.jpg) | ![](docs/gallery/tweak-sparse-bright.jpg) | ![](docs/gallery/tweak-crt.jpg) |
+| Nebula, flare, core | Off-center | Camera roll | Warp readout |
+| ![](docs/gallery/tweak-nebula-flare.jpg) | ![](docs/gallery/tweak-offcenter.jpg) | ![](docs/gallery/tweak-roll.jpg) | ![](docs/gallery/tweak-readout.jpg) |
+
+The effects the triggers fire (jump, drop-out, red alert, flash):
+
+![Effects](docs/gif/effects.gif)
+
+![Drives in the app](docs/app/drives.png)
 
 ## Triggers: make events do things
 
@@ -112,7 +136,23 @@ warpchy on power alert         # plugging or unplugging raises a red alert
 
 Events: `notify`, `workspace`, `window`, `unlock`, `power`. `warpchy set effectStrength 1.5` scales them.
 
-![Triggers in the app](docs/app-triggers.png)
+![Triggers in the app](docs/app/triggers.png)
+
+<details><summary>More pages of the app</summary>
+
+![Look](docs/app/look.png)
+![Reactions](docs/app/reactions.png)
+![Performance](docs/app/performance.png)
+![Engine](docs/app/engine.png)
+![Profiles](docs/app/profiles.png)
+
+</details>
+
+The app takes its colors from the active Omarchy theme, so a drive recolors it too:
+
+| Amber | Neon | Verdant |
+| :---: | :---: | :---: |
+| ![](docs/app/theme-amber.png) | ![](docs/app/theme-neon.png) | ![](docs/app/theme-verdant.png) |
 
 ## Reactions: let the machine steer
 

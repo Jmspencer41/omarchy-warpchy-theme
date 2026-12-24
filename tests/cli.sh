@@ -114,6 +114,7 @@ t "doctor runs" $W doctor
 t "unknown command doesn't crash" bash -c "$W frobnicate >/dev/null 2>&1; test \$? -lt 126"
 t "lens" $W lens mild
 t "no shell syntax errors" bash -n "$W"
+t "installer hook has no escaped ampersand" bash -c "! grep -q '\\\\&' $HERE/install.sh"
 t "installer syntax" bash -n "$HERE/install.sh"
 t "uninstaller syntax" bash -n "$HERE/uninstall.sh"
 
