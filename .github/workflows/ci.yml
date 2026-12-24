@@ -1,0 +1,26 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm base-devel git cmake qt6-base qt6-declarative qt6-shadertools qt6-svg jq shellcheck python
+      - uses: actions/checkout@v4
+      - name: Shader compiles and is up to date
+        run: |
+          /usr/lib/qt6/bin/qsb --qt6 -o /tmp/warp.frag.qsb engine/warp.frag
+          cmp /tmp/warp.frag.qsb engine/warp.frag.qsb || echo "::warning::warp.frag.qsb is out of date; run qsb"
+      - name: shellcheck
+        run: shellcheck -S warning bin/warpchy install.sh uninstall.sh tests/cli.sh
+      - name: Palettes are in step with the generator
+        run: python tools/gen-drives.py && git diff --exit-code drives
+      - name: CLI tests
+        run: tests/cli.sh
+      - name: App builds and tests pass
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: |
+          cmake -S app -B app/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build app/build -j2
+          app/build/warpchy-helm_tests

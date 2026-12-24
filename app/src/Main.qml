@@ -204,7 +204,10 @@ ApplicationWindow {
                     Page { background: null
                         ScrollView { anchors.fill: parent; anchors.margins: 24; contentWidth: availableWidth
                             ColumnLayout { width: parent.width; spacing: 18
-                                Label { text: qsTr("Scene"); font.pixelSize: 22; font.bold: true }
+                                RowLayout { Layout.fillWidth: true
+                                    Label { text: qsTr("Scene"); font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
+                                    Button { objectName: "randomLook"; text: qsTr("Surprise me"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; enabled: backend.cliAvailable; onClicked: backend.randomLook() }
+                                }
                                 Label { text: qsTr("A scene sets the whole look at once: the direction of travel, the tunnel, the clouds and the lens. Tune it afterwards on the Look page."); color: theme.colors.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
                                 Flow { Layout.fillWidth: true; spacing: 12
                                     Repeater {
@@ -377,6 +380,9 @@ ApplicationWindow {
                                 Label { text: qsTr("Performance"); font.pixelSize: 22; font.bold: true }
                                 OptChoice { label: qsTr("Frame rate"); key: "fps"; fallback: 0
                                     options: [ { text: qsTr("Match display"), value: 0 }, { text: qsTr("60 fps"), value: 60 }, { text: qsTr("30 fps"), value: 30 } ] }
+                                OptChoice { label: qsTr("Render scale"); key: "resolution"; fallback: 1
+                                    options: [ { text: qsTr("Full"), value: 1 }, { text: qsTr("Three quarters"), value: 0.75 }, { text: qsTr("Half"), value: 0.5 } ] }
+                                OptSwitch { objectName: "saveOnBattery"; label: qsTr("Save power on battery"); hint: qsTr("Drops to 30 fps and a lighter render while unplugged."); key: "saveOnBattery"; fallback: true }
                                 OptSwitch { label: qsTr("Pause behind a fullscreen window"); hint: qsTr("The warp keeps running in the gaps between windows."); key: "pauseFullscreen"; fallback: true }
                                 OptSwitch { label: qsTr("Pause while locked"); key: "pauseLocked"; fallback: true }
                                 Label { text: qsTr("Fewer depth layers and no aberration make it lighter on the GPU."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
@@ -418,6 +424,18 @@ ApplicationWindow {
                                     Button { objectName: "startEngine"; text: qsTr("Start"); highlighted: !backend.engineRunning; enabled: !backend.engineRunning; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.startEngine() }
                                     Button { objectName: "stopEngine"; text: qsTr("Stop"); enabled: backend.engineRunning; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.stopEngine() }
                                 }
+                                Label { text: qsTr("With the theme"); font.pixelSize: 16; font.bold: true; Layout.topMargin: 8 }
+                                RowLayout { Layout.fillWidth: true
+                                    ColumnLayout { Layout.fillWidth: true; spacing: 2
+                                        Label { text: qsTr("Run only while the Warpchy theme is active"); Layout.fillWidth: true; wrapMode: Text.Wrap }
+                                        Label { text: qsTr("Switching to another theme stops the engine and releases the key. Switching back starts it again."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true } }
+                                    Switch { objectName: "followSwitch"; checked: backend.followTheme; focusPolicy: Qt.NoFocus; onToggled: backend.setFollowTheme(checked) } }
+                                RowLayout { Layout.fillWidth: true
+                                    Label { text: qsTr("Start when you log in"); Layout.fillWidth: true }
+                                    Switch { objectName: "autostartSwitch"; checked: backend.autostart; focusPolicy: Qt.NoFocus; onToggled: backend.setAutostart(checked) } }
+                                RowLayout { Layout.fillWidth: true
+                                    Label { text: backend.keybindKey !== "" ? qsTr("Open Warpchy Helm with %1").arg(backend.keybindKey) : qsTr("Open Warpchy Helm with a key"); Layout.fillWidth: true; wrapMode: Text.Wrap }
+                                    Switch { objectName: "keybindSwitch"; checked: backend.keybindOn; focusPolicy: Qt.NoFocus; onToggled: backend.setKeybind(checked) } }
                                 Label { text: qsTr("Terminal screensaver"); font.pixelSize: 16; font.bold: true; Layout.topMargin: 8 }
                                 OptSwitch { objectName: "screensaverSwitch"; label: qsTr("Start the warp in a terminal when idle"); key: "screensaver"; fallback: false
                                     hint: qsTr("Opens a fullscreen terminal on every monitor. Any key or mouse movement closes it. Omarchy's own screensaver runs first unless you turn it off.") }

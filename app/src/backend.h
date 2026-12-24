@@ -18,6 +18,10 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList profiles READ profiles NOTIFY profilesChanged)
     Q_PROPERTY(bool engineRunning READ engineRunning NOTIFY engineRunningChanged)
     Q_PROPERTY(bool cliAvailable READ cliAvailable CONSTANT)
+    Q_PROPERTY(bool followTheme READ followTheme NOTIFY systemChanged)
+    Q_PROPERTY(bool autostart READ autostart NOTIFY systemChanged)
+    Q_PROPERTY(bool keybindOn READ keybindOn NOTIFY systemChanged)
+    Q_PROPERTY(QString keybindKey READ keybindKey NOTIFY systemChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
 public:
@@ -27,6 +31,10 @@ public:
     QVariantMap settings() const { return m_settings; }
     QStringList profiles() const { return m_profiles; }
     bool engineRunning() const { return m_engineRunning; }
+    bool followTheme() const { return m_follow; }
+    bool autostart() const { return m_autostart; }
+    bool keybindOn() const { return m_keybindOn; }
+    QString keybindKey() const { return m_keybindKey; }
     bool cliAvailable() const { return !m_cli.isEmpty(); }
     QString error() const { return m_error; }
 
@@ -36,6 +44,10 @@ public:
     Q_INVOKABLE void applyDrive(const QString &drive);
     Q_INVOKABLE void applyScene(const QString &scene);
     Q_INVOKABLE void fireEffect(const QString &effect);
+    Q_INVOKABLE void randomLook();
+    Q_INVOKABLE void setFollowTheme(bool on);
+    Q_INVOKABLE void setAutostart(bool on);
+    Q_INVOKABLE void setKeybind(bool on);
     Q_INVOKABLE void startEngine();
     Q_INVOKABLE void stopEngine();
     Q_INVOKABLE void tryScreensaver();
@@ -51,6 +63,7 @@ signals:
     void settingsChanged();
     void profilesChanged();
     void engineRunningChanged();
+    void systemChanged();
     void errorChanged();
 
 private:
@@ -67,6 +80,8 @@ private:
     QVariantMap m_settings;
     QStringList m_profiles;
     bool m_engineRunning = false;
+    bool m_follow = true, m_autostart = false, m_keybindOn = false;
+    QString m_keybindKey;
     bool m_dirty = false;
     bool m_selfWrite = false;
     QString m_error;

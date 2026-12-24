@@ -264,6 +264,26 @@ private slots:
         QTRY_VERIFY(backend.engineRunning());
     }
 
+    void systemStateAndSwitchesGoThroughTheCommand() {
+        QTemporaryDir dir;
+        const QString cli = dir.path() + "/warpchy";
+        write(cli, "#!/bin/bash\necho \"$@\" >> '" + dir.path().toUtf8() + "/calls'\nif [ \"$1\" = status ]; then echo 'Engine: running'; echo 'Autostart: on'; echo 'Follow: off'; echo 'Keybinding: SUPER + ALT + W opens Warpchy Helm (active)'; fi\nexit 0\n");
+        QFile::setPermissions(cli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        Backend backend(nullptr, dir.path() + "/cfg", cli);
+        QTRY_VERIFY(backend.autostart());
+        QVERIFY(!backend.followTheme());
+        QVERIFY(backend.keybindOn());
+        QCOMPARE(backend.keybindKey(), QString("SUPER + ALT + W"));
+        backend.setFollowTheme(true);
+        QTRY_VERIFY(slurp(dir.path() + "/calls").contains("follow on"));
+        backend.setAutostart(false);
+        QTRY_VERIFY(slurp(dir.path() + "/calls").contains("autostart off"));
+        backend.setKeybind(false);
+        QTRY_VERIFY(slurp(dir.path() + "/calls").contains("keybind off"));
+        backend.randomLook();
+        QTRY_VERIFY(slurp(dir.path() + "/calls").contains("random"));
+    }
+
     void missingCommandIsReported() {
         QTemporaryDir dir;
         Backend backend(nullptr, dir.path() + "/cfg", QString(""));

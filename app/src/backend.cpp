@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <QRegularExpression>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -156,6 +157,17 @@ void Backend::refresh() {
     runCli({"status"}, [this](int, const QString &out) {
         const bool running = out.contains("Engine: running");
         if (running != m_engineRunning) { m_engineRunning = running; emit engineRunningChanged(); }
+        // The rest of `warpchy status`: Autostart: on, Follow: on, Keybinding: SUPER + ALT + W opens ...
+        const bool autostart = out.contains("Autostart: on");
+        const bool follow = !out.contains("Follow: off");
+        static const QRegularExpression key("Keybinding: (.+?) opens");
+        const auto match = key.match(out);
+        const QString keyName = match.hasMatch() ? match.captured(1) : QString();
+        const bool keyOn = out.contains("Keybinding:") && !out.contains("Keybinding: off");
+        if (autostart != m_autostart || follow != m_follow || keyName != m_keybindKey || keyOn != m_keybindOn) {
+            m_autostart = autostart; m_follow = follow; m_keybindKey = keyName; m_keybindOn = keyOn;
+            emit systemChanged();
+        }
     });
 }
 
@@ -179,6 +191,11 @@ void Backend::fireEffect(const QString &effect) {
     if (!known.contains(effect) || !m_engineRunning) return;
     runCli({effect});
 }
+
+void Backend::randomLook() { runCli({"random"}, [this](int, const QString &) { load(); }); }
+void Backend::setFollowTheme(bool on) { runCli({"follow", on ? "on" : "off"}, [this](int, const QString &) { refresh(); }); }
+void Backend::setAutostart(bool on) { runCli({"autostart", on ? "on" : "off"}, [this](int, const QString &) { refresh(); }); }
+void Backend::setKeybind(bool on) { runCli({"keybind", on ? "on" : "off"}, [this](int, const QString &) { refresh(); }); }
 
 void Backend::startEngine() { runCli({"start"}, [this](int, const QString &) { refresh(); }); }
 void Backend::tryScreensaver() { runCli({"screensaver", "start"}); }

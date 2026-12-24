@@ -74,8 +74,8 @@ fi
 
 # ---- 6. Keybinding (bound only while the Warpchy theme is active) and autostart
 hook=$(mktemp -d)/warpchy-keybind
-printf '#!/bin/bash\n# Installed by Warpchy: binds the Warpchy Helm key only while the Warpchy theme is active.\n"$HOME/.local/bin/warpchy" keybind sync "${1:-}" >/dev/null 2>&1\nexit 0\n' >"$hook"
-omarchy hook install theme-set "$hook" >/dev/null && say "Installed the theme-change hook (keeps the keybinding tied to the theme)"
+printf '#!/bin/bash\n# Installed by Warpchy: the engine runs, and the Warpchy Helm key is bound, only while the Warpchy theme is active.\n"$HOME/.local/bin/warpchy" sync "${1:-}" >/dev/null 2>\&1\nexit 0\n' >"$hook"
+omarchy hook install theme-set "$hook" >/dev/null && say "Installed the theme-change hook (keeps the engine and keybinding tied to the theme)"
 rm -rf "$(dirname "$hook")"
 if ((KEYBIND)); then warpchy keybind on || warn "Keybinding skipped (see above). Choose one with: warpchy keybind set \"SUPER + ALT + W\""; fi
 ((AUTOSTART)) && warpchy autostart on

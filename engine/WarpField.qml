@@ -39,12 +39,17 @@ Item {
         onTriggered: f.advance(interval / 1000)
     }
 
+    readonly property real resScale: Math.max(0.3, Math.min(1, opt("resolution", 1.0)))
     readonly property real shakeAmt: (shake + opt("rumble", 0.0) * warp) * 0.015
 
     ShaderEffect {
         id: fx
         anchors.fill: parent
-        property vector2d res: Qt.vector2d(width * f.dpr, height * f.dpr)
+        // Below full resolution the shader draws into a smaller buffer that is scaled up.
+        layer.enabled: f.resScale < 0.99
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, width * f.dpr * f.resScale), Math.max(1, height * f.dpr * f.resScale))
+        property vector2d res: Qt.vector2d(width * f.dpr * (f.resScale < 0.99 ? f.resScale : 1), height * f.dpr * (f.resScale < 0.99 ? f.resScale : 1))
         property vector2d center: Qt.vector2d(f.opt("centerX", 0.5), f.opt("centerY", 0.5))
         property vector2d shakeOff: Qt.vector2d(Math.sin(f.clock * 41.3) * f.shakeAmt, Math.cos(f.clock * 57.7) * f.shakeAmt)
         property real time: f.clock

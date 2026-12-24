@@ -155,6 +155,8 @@ Continuous reactions, each off or on, each with a strength:
 | `warpchy screensaver on [min]\|off\|start\|stop\|status` | Terminal screensaver |
 | `warpchy profile save\|load\|delete\|list <name>` / `profile shuffle <min\|off>` | Saved looks |
 | `warpchy autostart [on\|off]` / `keybind [on\|off\|set "<keys>"]` | Login and shortcut |
+| `warpchy follow [on\|off]` | Run the engine and the key only while the Warpchy theme is active (default: on) |
+| `warpchy random` | A random scene and drive |
 | `warpchy doctor` / `version` | Check the install |
 
 ## Settings
@@ -185,6 +187,8 @@ Stored in `~/.config/warpchy/config.json`; any key works with `warpchy set <key>
 | `screensaver` `screensaverAfter` | Terminal screensaver, seconds idle (min 30) | off, 300 |
 | `screensaverRespectInhibitors` | Don't start while something (a video, a call) inhibits idle | `true` |
 | `fps` | Frame cap, 0 matches the display | 0 |
+| `saveOnBattery` | While unplugged, draw at 30 fps and a lighter render | `true` |
+| `resolution` | Render scale, `1`, `0.75` or `0.5` | `1` |
 | `pauseFullscreen` `pauseLocked` | Pause when covered by a fullscreen window / the lock screen | `true` |
 
 ## Troubleshooting
@@ -201,6 +205,12 @@ Stored in `~/.config/warpchy/config.json`; any key works with `warpchy set <key>
 - **Workspace or window triggers do nothing.** They need Hyprland's event socket, which Quickshell
   reads itself; make sure you are running inside Hyprland, then `warpchy restart`.
 
+## Switching themes
+
+Warpchy runs only while the Warpchy theme is active. Switch to another theme and the engine stops and
+the Helm key is released; switch back and both return. A theme-change hook (`warpchy-keybind`, installed
+by `install.sh`) does it. If you want the warp to keep running under other themes: `warpchy follow off`.
+
 ## Uninstall
 
 ```bash
@@ -216,10 +226,11 @@ Switch your desktop to another theme first (`omarchy theme set <name>`).
   (compiled to `warp.frag.qsb`) is one procedural shader: stars are streaks in perspective with soft
   capsule ends, plus the tunnel, core, nebula and lens. `WarpField.qml` wraps it; `shell.qml` adds the
   sensors, triggers and effects and exposes them over Quickshell IPC (`warpchy jump` is
-  `qs ipc call warpchy jump`). `sensors.sh` reports CPU, network, battery, fullscreen and lock state
-  once a second.
+  `qs ipc call warpchy jump`). CPU, network and battery are read straight from `/proc` and `/sys`
+  (only the ones a setting uses), fullscreen windows are looked up when Hyprland reports a change, and
+  the lock state is asked for every couple of seconds. No helper process runs each second.
 - `bin/warpchy` is the command and menu (bash, `jq`, `gum`); `bin/warpchy-term` is the terminal renderer.
-- `app/` is Warpchy Helm (C++ and Qt Quick, CMake, QtTest: `app/bin/test`). Its live preview runs the
+- `app/` is Warpchy Helm (C++ and Qt Quick, CMake, QtTest: `tests/cli.sh` for the command, `app/build/warpchy-helm_tests` for the app`). Its live preview runs the
   same `WarpField.qml` and shader, which CMake copies from `engine/`.
 - `scenes/` and `drives/` hold the bundles; `tools/gen-drives.py` generates every drive's Omarchy
   palette (`.toml`) and engine colors (`.json`) from a few key colors, and `tools/render-backgrounds.sh`

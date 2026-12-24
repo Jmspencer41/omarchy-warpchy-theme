@@ -24,7 +24,10 @@ ShellRoot {
   function mix(a, b, t) { return a + (b - a) * t }
 
   // ------------------------------------------------------------------
-  // Sensors: cpu, network, battery, fullscreen, locked (one helper emits JSON lines).
+  // Sensors. Nothing here polls a helper script: CPU, network and battery are read straight from
+  // /proc and /sys (and only when something uses them), fullscreen windows are looked up when
+  // Hyprland says something changed, and the lock state is asked for every couple of seconds.
+  // Test hooks: WARPCHY_BAT (a fake battery directory) and WARPCHY_LOCKED_FILE (locked while it exists).
   // ------------------------------------------------------------------
   property real cpu: 0
   property real net: 0
@@ -33,22 +36,70 @@ ShellRoot {
   property var covered: []          // monitors that have a fullscreen window on them
   property bool locked: false
 
+  property string batDir: Quickshell.env("WARPCHY_BAT") || ""
   Process {
-    running: true
-    command: ["bash", Quickshell.shellPath("sensors.sh")]
-    stdout: SplitParser {
-      onRead: line => {
-        try {
-          const j = JSON.parse(line)
-          root.cpu = j.cpu / 100
-          root.net = j.net
-          root.battery = j.battery
-          root.charging = j.status !== "Discharging"
-          root.covered = j.covered || []
-          root.locked = j.locked
-        } catch (e) {}
+    id: batFind
+    command: ["bash", "-c", "ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -1"]
+    stdout: SplitParser { onRead: line => root.batDir = line.trim() }
+  }
+  Component.onCompleted: { if (batDir === "") batFind.running = true; coverTimer.restart(); lockTimer.restart() }
+
+  FileView { id: capFile;  path: root.batDir ? root.batDir + "/capacity" : ""
+    onLoaded: { const v = parseInt(text()); if (!isNaN(v)) root.battery = v } }
+  FileView { id: statusFile; path: root.batDir ? root.batDir + "/status" : ""
+    onLoaded: root.charging = text().trim() !== "Discharging" }
+
+  property var lastStat: null
+  FileView { id: statFile; path: "/proc/stat"
+    onLoaded: {
+      const f = text().split("\n")[0].trim().split(/\s+/).slice(1).map(Number)
+      const total = f.reduce((x, y) => x + y, 0), idle = f[3] + (f[4] || 0)
+      if (root.lastStat) { const dt = total - root.lastStat[0]; if (dt > 0) root.cpu = Math.max(0, Math.min(1, 1 - (idle - root.lastStat[1]) / dt)) }
+      root.lastStat = [total, idle]
+    } }
+  property var lastNet: null
+  FileView { id: netFile; path: "/proc/net/dev"
+    onLoaded: {
+      let sum = 0
+      for (const line of text().split("\n").slice(2)) {
+        const m = line.trim().split(/[:\s]+/)
+        if (m.length < 10 || m[0] === "lo" || /^(veth|docker|br-)/.test(m[0])) continue
+        sum += Number(m[1]) + Number(m[9])
       }
+      const now = Date.now()
+      if (root.lastNet) root.net = Math.max(0, (sum - root.lastNet[0]) / ((now - root.lastNet[1]) / 1000))
+      root.lastNet = [sum, now]
+    } }
+
+  Timer {
+    interval: 1000; running: true; repeat: true
+    onTriggered: {
+      if (root.batDir) { capFile.reload(); statusFile.reload() }
+      if (root.opt("reactCpu", false)) statFile.reload(); else { root.lastStat = null; root.cpu = 0 }
+      if (root.opt("reactNet", false)) netFile.reload(); else { root.lastNet = null; root.net = 0 }
     }
+  }
+
+  // Fullscreen: ask Hyprland which monitors have a fullscreen window, when something changed.
+  Process {
+    id: coverProc
+    command: ["bash", "-c", "jq -nc --argjson m \"$(hyprctl monitors -j)\" --argjson w \"$(hyprctl workspaces -j)\" '[$m[] | .name as $n | .activeWorkspace.id as $id | select(any($w[]; .id == $id and .hasfullscreen)) | $n]'"]
+    stdout: SplitParser { onRead: line => { try { root.covered = JSON.parse(line) } catch (e) {} } }
+  }
+  Timer { id: coverTimer; interval: 150; onTriggered: if (root.opt("pauseFullscreen", true)) coverProc.running = true }
+  Timer { interval: 30000; running: true; repeat: true; onTriggered: coverTimer.restart() }   // safety net
+
+  // Locked: Omarchy's shell knows; asked every 2 s, and only while something cares.
+  Process {
+    id: lockProc
+    command: ["bash", "-c", "if [ -n \"$WARPCHY_LOCKED_FILE\" ]; then [ -e \"$WARPCHY_LOCKED_FILE\" ] && echo true || echo false; else omarchy-shell lock status 2>/dev/null | jq -r '.locked // false'; fi"]
+    stdout: SplitParser { onRead: line => root.locked = line.trim() === "true" }
+  }
+  Timer {
+    id: lockTimer
+    interval: 2000; repeat: true
+    running: root.opt("pauseLocked", true) || root.opt("onUnlock", "off") !== "off"
+    onTriggered: lockProc.running = true
   }
 
   // ------------------------------------------------------------------
@@ -62,6 +113,7 @@ ShellRoot {
   Connections {   // workspace switches and new windows
     target: Hyprland
     function onRawEvent(event) {
+      if (["fullscreen", "workspacev2", "focusedmonv2", "openwindow", "closewindow", "movewindowv2", "monitoraddedv2", "monitorremoved", "changefloatingmode"].indexOf(event.name) >= 0) coverTimer.restart()
       if (event.name === "workspacev2") root.fire(root.opt("onWorkspace", "pulse"))
       else if (event.name === "openwindow") root.fire(root.opt("onWindow", "off"))
     }
@@ -98,6 +150,21 @@ ShellRoot {
     return Math.max(0, Math.min(1, w))
   }
   readonly property real warpOut: warpEff * dropF
+
+  // What the fields actually draw with: the config, plus the night-shift tint, plus the battery saver
+  // (30 fps and a lighter render while unplugged; turn it off with `warpchy set saveOnBattery false`).
+  readonly property bool saving: opt("saveOnBattery", true) && !charging
+  readonly property var effCfg: {
+    if (!saving && hourMix < 0.01) return cfg
+    const o = Object.assign({}, cfg)
+    if (hourMix >= 0.01) o.color = opt("nightColor", "ffb86b")
+    if (saving) {
+      const f = opt("fps", 0)
+      o.fps = (f > 0 && f < 30) ? f : 30
+      o.resolution = Math.min(opt("resolution", 1.0), 0.75)
+    }
+    return o
+  }
 
   Timer {
     interval: 33; running: true; repeat: true
@@ -181,7 +248,7 @@ ShellRoot {
     function alert(): void { root.fire("alert") }
     function engage(): void { root.hold = true }
     function disengage(): void { root.hold = false }
-    function status(): string { return JSON.stringify({ warp: root.warpOut, hold: root.hold, cpu: root.cpu, net: root.net }) }
+    function status(): string { return JSON.stringify({ warp: root.warpOut, hold: root.hold, cpu: root.cpu, net: root.net, battery: root.battery, charging: root.charging, saving: root.saving, locked: root.locked, covered: root.covered, alert: Math.max(root.pulse, root.alertV), flash: root.flashV }) }
   }
 
   // ------------------------------------------------------------------
@@ -234,9 +301,8 @@ ShellRoot {
         visible: !win.halted
         running: !win.halted
         dpr: win.screen ? win.screen.devicePixelRatio : 1
-        // The night-shift tint is applied here so the whole palette follows the hour.
-        cfg: root.hourMix > 0.01 ? Object.assign({}, root.cfg, { color: root.opt("nightColor", "ffb86b") }) : root.cfg
-        warp: root.warpOut
+        cfg: root.effCfg
+                warp: root.warpOut
         flash: root.flashV
         shake: root.shakeV
         alert: Math.max(root.pulse, root.alertV)

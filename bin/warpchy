@@ -7,6 +7,10 @@ CFGDIR="$HOME/.config/warpchy"; CFG="$CFGDIR/config.json"; PROFILES="$CFGDIR/pro
 THEME_NAME="Warpchy"; THEME_DIR="$HOME/.config/omarchy/themes/warpchy"
 EFFECTS="off pulse flash jump shake dropout alert"
 mkdir -p "$CFGDIR" "$PROFILES"; [[ -s $CFG ]] || echo '{}' >"$CFG"
+if ! jq -e 'type == "object"' "$CFG" >/dev/null 2>&1; then   # a hand edit gone wrong: keep it, start clean
+  mv "$CFG" "$CFG.broken.$(date +%s)"; echo '{}' >"$CFG"
+  echo "warpchy: $CFG was not valid JSON. It was moved aside (config.json.broken.*) and the settings reset." >&2
+fi
 
 # ---------- config helpers ----------
 get()  { jq -r --arg k "$1" --arg d "${2:-}" 'if has($k) then .[$k]|tostring else $d end' "$CFG"; }
@@ -22,14 +26,25 @@ names() { ls "$ROOT/$1" 2>/dev/null | sed -n 's/\.json$//p'; }
 
 # ---------- engine control ----------
 running() { qs list -p "$ENGINE/shell.qml" 2>/dev/null | grep -q "Instance"; }
-start()   { running && { echo "Engine already running."; return; }; qs -p "$ENGINE/shell.qml" -n -d >/dev/null 2>&1 && echo "Engine started."; }
-stop()    { qs kill -p "$ENGINE/shell.qml" >/dev/null 2>&1 && echo "Engine stopped." || echo "Engine was not running."; }
+start()   {
+  running && { echo "Engine already running."; return; }
+  command -v qs >/dev/null 2>&1 || { echo "Quickshell (qs) is not installed, so the engine can't start. Install it with: omarchy pkg add quickshell" >&2; return 1; }
+  [[ -f $ENGINE/warp.frag.qsb ]] || { echo "The compiled shader ($ENGINE/warp.frag.qsb) is missing. Run install.sh again." >&2; return 1; }
+  [[ -n ${WAYLAND_DISPLAY:-} ]] || { echo "No Wayland session found (WAYLAND_DISPLAY is empty). Run this from inside your Hyprland session." >&2; return 1; }
+  qs -p "$ENGINE/shell.qml" -n -d >/dev/null 2>&1 || { echo "Quickshell failed to start the engine. Run: qs -p $ENGINE/shell.qml" >&2; return 1; }
+  echo "Engine started."
+}
+stop()    { # waits until the instance is really gone, so a following `start` is never refused
+  if qs kill -p "$ENGINE/shell.qml" >/dev/null 2>&1; then
+    for _ in $(seq 20); do running || break; sleep 0.1; done; echo "Engine stopped."
+  else echo "Engine was not running."; fi; }
 ipc()     { running || { echo "The engine isn't running (warpchy start)." >&2; return 1; }; qs -p "$ENGINE/shell.qml" ipc call warpchy "$1" 2>/dev/null; }
 
 AUTOSTART="$HOME/.config/hypr/autostart.lua"; MARK='-- warpchy-autostart'
 autostart() {
   case ${1:-} in
-    on)  grep -qF -- "$MARK" "$AUTOSTART" 2>/dev/null || printf '\no.launch_on_start("%s start") %s\n' "$(readlink -f "$0")" "$MARK" >>"$AUTOSTART"; echo "Autostart on." ;;
+    on)  [[ -f $AUTOSTART ]] && sed -i "\|$MARK|d" "$AUTOSTART"   # rewrite, so older lines are upgraded
+         printf '\no.launch_on_start("%s start --boot") %s\n' "$(readlink -f "$0")" "$MARK" >>"$AUTOSTART"; echo "Autostart on." ;;
     off) [[ -f $AUTOSTART ]] && sed -i "\|$MARK|d" "$AUTOSTART"; echo "Autostart off." ;;
     *)   grep -qF -- "$MARK" "$AUTOSTART" 2>/dev/null && echo "Autostart: on" || echo "Autostart: off" ;;
   esac
@@ -93,6 +108,26 @@ keybind() {
   esac
 }
 
+# ---------- following the theme ----------
+# The engine runs only while the Warpchy theme is active (stopped when you switch away, started when
+# you switch back), and the app key is bound only then too. A theme-change hook calls `warpchy sync`.
+# `warpchy follow off` keeps the engine running whatever the theme.
+FOLLOWFILE="$CFGDIR/follow"
+follow_on() { [[ $(cat "$FOLLOWFILE" 2>/dev/null) != off ]]; }
+engine_sync() { # engine_sync [theme]
+  follow_on || return 0
+  local theme; theme=$(echo "${1:-$(current_slug)}" | tr 'A-Z ' 'a-z-')
+  if [[ $theme == "$THEME_SLUG" ]]; then running || start >/dev/null; else ! running || stop >/dev/null; fi
+}
+sync_all() { keybind_sync "${1:-}"; engine_sync "${1:-}"; }
+follow() {
+  case ${1:-status} in
+    on) rm -f "$FOLLOWFILE"; echo "The engine now follows the theme."; engine_sync ;;
+    off) echo off >"$FOLLOWFILE"; echo "The engine keeps running whatever the theme." ;;
+    *) follow_on && echo "Follow: on (the engine runs only while the Warpchy theme is active)" || echo "Follow: off" ;;
+  esac
+}
+
 # ---------- drives (palettes) and scenes ----------
 drive() {
   local d=${1:-}; local f="$ROOT/drives/$d.json"
@@ -112,6 +147,10 @@ scene() {
   local s=${1:-}; local f="$ROOT/scenes/$s.json"
   [[ -f $f ]] || { echo "Scenes: $(names scenes | tr '\n' ' ')" >&2; return 1; }
   merge_ "$f"; echo "Scene: $s"
+}
+
+random_look() { # a random scene and drive
+  local sc dr; sc=$(names scenes | shuf -n1); dr=$(names drives | shuf -n1); scene "$sc" && drive "$dr"
 }
 
 # ---------- lens (aberration, vignette, scanlines, grain) ----------
@@ -345,6 +384,8 @@ warpchy — live warp-drive wallpaper and theme control
   warpchy screensaver on [min]|off|start|stop|status
   warpchy profile save|load|delete|list <name>  /  profile shuffle <minutes|off>
   warpchy keybind on|off|set "SUPER + SHIFT + W"   the key that opens the app
+  warpchy follow [on|off]       run the engine and bind the key only while the Warpchy theme is active (default)
+  warpchy random                a random scene and drive
   warpchy autostart [on|off]
   warpchy doctor | version
 Changes apply instantly while the engine runs.
@@ -353,8 +394,9 @@ H
 
 case ${1:-} in
   "") command -v gum >/dev/null || { usage; exit 0; }; menu ;;
-  start) start ;; stop) stop ;; restart) stop; sleep 1; start ;;
-  status) running && echo "Engine: running" || echo "Engine: stopped"; autostart ;;
+  start) if [[ ${2:-} == --boot ]] && follow_on && [[ $(current_slug) != "$THEME_SLUG" ]]; then :; else start; fi ;; stop) stop ;; restart) stop; sleep 1; start ;;
+  status) running && echo "Engine: running" || echo "Engine: stopped"; autostart; follow; keybind ;;
+  sync) sync_all "${2:-}" ;; follow) follow "${2:-status}" ;; random) random_look ;;
   drive) drive "${2:-}" ;; scene) scene "${2:-}" ;;
   jump|pulse|flash|shake|dropout|alert|engage|disengage) effect "$1" ;;
   on) on_ "${2:-}" "${3:-}" ;;

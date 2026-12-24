@@ -1,0 +1,28 @@
+# Maintainer: your name <you@example.com>
+pkgname=warpchy
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Live warp-drive wallpaper, CLI and settings app for Omarchy"
+arch=(x86_64)
+url="https://github.com/Jmspencer41/omarchy-warpchy-theme"
+license=(MIT)
+depends=(quickshell qt6-base qt6-declarative qt6-svg jq gum)
+makedepends=(cmake qt6-shadertools)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=(SKIP)
+
+build() {
+  cd "omarchy-warpchy-theme-$pkgver"
+  cmake -S app -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+package() {
+  cd "omarchy-warpchy-theme-$pkgver"
+  DESTDIR="$pkgdir" cmake --install build
+  install -d "$pkgdir/usr/share/warpchy"
+  cp -r engine scenes drives bin VERSION "$pkgdir/usr/share/warpchy/"
+  install -d "$pkgdir/usr/bin"
+  ln -s /usr/share/warpchy/bin/warpchy "$pkgdir/usr/bin/warpchy"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
