@@ -32,7 +32,7 @@ shots() {
 
 wallpapers() { # the theme's fallback stills (backgrounds/N-<drive>.jpg), from the live engine, bar cropped off
   declare -A SC=([hyperspace]=hyperspace [warp]=warp [redshift]=reverse [tachyon]=wormhole [amber]=hyperspace [verdant]=warp [neon]=hyperspace [void]=drift)
-  local i=0 h; h=$(hyprctl monitors -j | jq '.[0].height'); local bar=${BAR_PX:-33}
+  local i=0; local bar=${BAR_PX:-33}
   for d in hyperspace warp redshift tachyon amber verdant neon void; do
     i=$((i+1)); reset "${SC[$d]}" "$d"; sleep 4; grim -t png "$TMP/w.png"
     ffmpeg -loglevel error -y -i "$TMP/w.png" -vf "crop=iw:ih-$bar:0:$bar,scale=1920:1080:flags=lanczos" -q:v 2 "$ROOT/backgrounds/$i-$d.jpg"; echo "  $i-$d"
@@ -58,4 +58,4 @@ gifs() {
   reset hyperspace hyperspace; rec effects 12.5 1.3 seq_effects
 }
 case ${1:-all} in wallpapers) wallpapers ;; shots) shots ;; gifs) gifs ;; all) shots; gifs ;; esac
-echo done
+echo "done"

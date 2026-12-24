@@ -58,7 +58,7 @@ fi
 # ---- 4. The command
 say "Linking the warpchy command into ~/.local/bin"
 mkdir -p "$HOME/.local/bin"; ln -sf "$ROOT/bin/warpchy" "$HOME/.local/bin/warpchy"
-case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin is not on your PATH; add it to use the warpchy command." ;; esac
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "$HOME/.local/bin is not on your PATH; add it to use the warpchy command." ;; esac
 export PATH="$HOME/.local/bin:$PATH"
 
 # ---- 5. The app

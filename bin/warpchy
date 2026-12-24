@@ -195,14 +195,14 @@ saver_start() {
   esac
   # One fullscreen terminal per monitor: focus each monitor in turn so the window opens on it,
   # wait for it to appear, then put focus back where it was.
-  local mons orig m n=0 i
+  local mons orig m n=0
   mons=$(hyprctl monitors -j 2>/dev/null | jq -r '.[].name')
   orig=$(hyprctl monitors -j 2>/dev/null | jq -r '.[]|select(.focused).name')
   for m in $mons; do
     hyprctl dispatch "hl.dsp.focus({ monitor = \"$m\" })" >/dev/null 2>&1
     setsid -f "${full[@]}" "${cmd[@]}" >/dev/null 2>&1
     n=$((n+1))
-    for i in $(seq 1 20); do
+    for _ in $(seq 1 20); do
       [[ $(hyprctl clients -j 2>/dev/null | jq '[.[]|select(.class=="warpchy-saver")]|length') -ge $n ]] && break
       sleep 0.2
     done

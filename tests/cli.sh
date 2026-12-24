@@ -120,7 +120,7 @@ t "uninstaller syntax" bash -n "$HERE/uninstall.sh"
 
 echo "failure paths"
 $W stop >/dev/null
-fo=$(WAYLAND_DISPLAY= $W start 2>&1); t "no Wayland session is explained" has "$fo" "No Wayland session"
+fo=$(WAYLAND_DISPLAY="" $W start 2>&1); t "no Wayland session is explained" has "$fo" "No Wayland session"
 fo=$(PATH="$STUB:/usr/bin:/bin" ; mkdir -p "$T/nobin"; for x in bash jq cat sed grep tr ls mv mktemp date seq sleep rm cp readlink dirname basename sort head tail wc; do ln -sf "$(command -v $x)" "$T/nobin/$x"; done; PATH="$T/nobin" $W start 2>&1); t "missing Quickshell is explained" has "$fo" "Quickshell"
 
 echo; echo "$pass passed, $fail failed"
