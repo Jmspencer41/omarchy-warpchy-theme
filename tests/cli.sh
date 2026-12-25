@@ -53,6 +53,39 @@ $W random >/dev/null 2>&1; t "random works" test $? -eq 0
 : >"$STATE/theme-sets"; $W drive tachyon >/dev/null 2>&1; t "drive applies the Omarchy theme" grep -q Warpchy "$STATE/theme-sets"
 : >"$STATE/theme-sets"; WARPCHY_NO_THEME=1 $W drive amber >/dev/null 2>&1; t "WARPCHY_NO_THEME skips the theme" test ! -s "$STATE/theme-sets"
 
+echo "eclipse and scene resets"
+$W scene eclipse >/dev/null; t "eclipse scene has an empty center" test "$($W get hole)" != "0" -a -n "$($W get hole)"
+$W set tunnelSpeed 3 >/dev/null; $W scene hyperspace >/dev/null
+t "a scene puts the empty center away" test "$($W get hole)" = 0
+t "a scene resets the tunnel speed" test "$($W get tunnelSpeed)" = 1
+
+echo "random"
+echo omartrix-pilled >"$STATE/theme"; : >"$STATE/theme-sets"; for _ in 1 2 3 4; do $W random --variance 1 --quiet >/dev/null 2>&1; done
+t "random never switches the desktop theme from another theme" test ! -s "$STATE/theme-sets"
+echo warpchy >"$STATE/theme"
+$W set reactCpu true >/dev/null; $W set cpuGain 2.5 >/dev/null; $W set fps 30 >/dev/null; $W set pauseLocked false >/dev/null; $W set onNotify flash >/dev/null
+$W scene hyperspace >/dev/null; WARPCHY_NO_THEME=1 $W drive neon >/dev/null
+for _ in 1 2 3 4 5 6; do $W random --variance 1 --quiet >/dev/null 2>&1; done
+t "random keeps reactions" test "$($W get reactCpu)/$($W get cpuGain)/$($W get onNotify)" = "true/2.5/flash"
+t "random keeps performance" test "$($W get fps)/$($W get pauseLocked)" = "30/false"
+t "random keeps sliders in range" bash -c "$W show | jq -e '.density>=0.4 and .density<=1 and .warp>=0.65 and .warp<=1 and .layers>=3 and .layers<=5' >/dev/null"
+$W scene warp >/dev/null; WARPCHY_NO_THEME=1 $W drive amber >/dev/null; $W set density 0.7 >/dev/null
+$W random --variance 1 --lock colors,scene,stars,tunnel,lens,motion --quiet >/dev/null 2>&1
+t "locked groups stay put" test "$($W get scene)/$($W get drive)/$($W get density)" = "warp/amber/0.7"
+$W set randomLock colors,scene >/dev/null; for _ in 1 2 3 4 5; do $W random --variance 1 --quiet >/dev/null 2>&1; done
+t "locks come from the settings too" test "$($W get scene)/$($W get drive)" = "warp/amber"
+$W unset randomLock >/dev/null
+$W set tunnel 0.4 >/dev/null; $W random --variance 1 --quiet >/dev/null 2>&1; $W random --undo >/dev/null 2>&1
+t "undo restores the last look" test "$($W get tunnel)" = 0.4
+t "a bad group is refused" bash -c "! $W random --lock nonsense >/dev/null 2>&1"
+$W set randomEvery off >/dev/null; $W scene hyperspace >/dev/null; $W set density 0.7 >/dev/null
+$W random --scheduled >/dev/null 2>&1; t "schedule off changes nothing" test "$($W get density)" = 0.7
+$W set randomEvery daily >/dev/null; rm -f "$HOME/.config/warpchy/random-last"; $W set randomVariance 1 >/dev/null
+for _ in 1 2 3; do $W random --scheduled >/dev/null 2>&1; [[ $($W get density) != 0.7 ]] && break; $W set randomEvery daily >/dev/null; rm -f "$HOME/.config/warpchy/random-last"; done
+t "a due schedule changes the look" test "$($W get density)" != 0.7
+d1=$($W get density); $W random --scheduled >/dev/null 2>&1; t "and only once a day" test "$($W get density)" = "$d1"
+$W unset randomEvery >/dev/null; $W unset randomVariance >/dev/null
+
 echo "engine"
 $W start >/dev/null; t "start"  $W status
 t "running after start" test -e "$STATE/engine"

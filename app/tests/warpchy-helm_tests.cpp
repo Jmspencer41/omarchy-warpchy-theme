@@ -280,8 +280,16 @@ private slots:
         QTRY_VERIFY(slurp(dir.path() + "/calls").contains("autostart off"));
         backend.setKeybind(false);
         QTRY_VERIFY(slurp(dir.path() + "/calls").contains("keybind off"));
+        backend.setValue("randomVariance", 0.8);
+        backend.setValue("randomLock", QVariantList{"colors", "scene"});
         backend.randomLook();
         QTRY_VERIFY(slurp(dir.path() + "/calls").contains("random"));
+        // the command reads these from the file, so they must have been written before it ran
+        const QJsonObject saved = QJsonDocument::fromJson(slurp(dir.path() + "/cfg/config.json")).object();
+        QCOMPARE(saved.value("randomVariance").toDouble(), 0.8);
+        QCOMPARE(saved.value("randomLock").toArray().size(), 2);
+        backend.undoRandom();
+        QTRY_VERIFY(slurp(dir.path() + "/calls").contains("random --undo"));
     }
 
     void missingCommandIsReported() {

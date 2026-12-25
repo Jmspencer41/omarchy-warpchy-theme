@@ -31,6 +31,12 @@ layout(std140, binding = 0) uniform buf {
     float alert;
     float flow;       // 0 out, 1 in, 2 left, 3 right, 4 up, 5 down
     float accentPct;
+    float tunnelTravel;  // the tunnel keeps its own pace, apart from the stars
+    float tunnelBright;  // extra gain for the tunnel
+    float starGain;      // how bright the stars are (0 hides them, leaving the tunnel alone)
+    float hole;          // radius of an empty center, 0 = none
+    float ringGlow;      // brightness of the glowing ring around the empty center
+    float ringWidth;     // how soft the ring is
     vec4 colStar;
     vec4 colA;
     vec4 colB;
@@ -150,7 +156,7 @@ vec3 tunnelLayer(vec2 q) {
     float r = max(length(q), 1e-3);
     float a = atan(q.y, q.x) + rollA;
     float dir = (flow > 0.5 && flow < 1.5) ? -1.0 : 1.0;
-    float zz = 1.0 / (r + 0.15) * 0.9 - travel * 0.55 * dir;
+    float zz = 1.0 / (r + 0.15) * 0.9 - tunnelTravel * 0.55 * dir;
     a += twist * (1.0 / (r + 0.2));
     vec3 p = vec3(cos(a) * 1.3, sin(a) * 1.3, zz * 0.8);
     float n = fbm3(p);
@@ -160,22 +166,22 @@ vec3 tunnelLayer(vec2 q) {
     I *= smoothstep(0.0, 0.45, r) * (0.35 + 0.65 * smoothstep(0.2, 1.4, r));
     vec3 col = mix(colA.rgb, colB.rgb, smoothstep(0.3, 0.8, m));
     col = mix(col, vec3(1.0), 0.25 * bands);
-    return col * I * tunnel * warp * warp * 1.3;
+    return col * I * tunnel * tunnelBright * warp * warp * 1.3;
 }
 
-vec3 scene(vec2 q, float aspect) {
+// Everything smooth: nebula, tunnel, core, flare. These have no fine detail, so they are drawn once.
+vec3 backdrop(vec2 q) {
     float r = length(q);
     vec3 c = vec3(0.0);
     // nebula: slow clouds, drifting with the travel
     if (nebula > 0.001) {
-        vec3 p = vec3(q * 1.1 + vec2(0.0, 0.0), time * 0.02 + travel * 0.04);
+        vec3 p = vec3(q * 1.1, time * 0.02 + travel * 0.04);
         float n = fbm3(p * 1.6);
         float m = fbm3(p * 1.6 + 7.3);
         c += mix(colNebA.rgb, colNebB.rgb, m) * pow(n, 2.4) * nebula * 1.6;
     }
     c += colNebA.rgb * 0.035;
     if (tunnel > 0.001) c += tunnelLayer(q);
-    c += starField(q, aspect);
     // the light at the end of the tunnel
     if (core > 0.001) {
         float cg = exp(-r * 5.5) * 1.1 + exp(-r * 1.6) * 0.22;
@@ -188,18 +194,39 @@ vec3 scene(vec2 q, float aspect) {
     return c;
 }
 
+// The stars, with chromatic aberration: red and blue are drawn a hair apart (two samples; green is
+// their mean). Drawing the whole scene three times for this was the engine's biggest cost.
+vec3 stars(vec2 q, float aspect) {
+    if (aberr > 0.001) {
+        float ab = aberr * 0.014 * (0.3 + warp);
+        vec3 a = starField(q * (1.0 - ab), aspect), b = starField(q * (1.0 + ab), aspect);
+        return vec3(a.r, 0.5 * (a.g + b.g), b.b) * starGain;
+    }
+    return starField(q, aspect) * starGain;
+}
+
+vec3 scene(vec2 q, float aspect) {
+    float r = length(q);
+    vec3 c = stars(q, aspect) + backdrop(q);
+    // an empty center with a glowing ring around it, like an eclipse or an event horizon
+    if (hole > 0.001) {
+        float edge = max(ringWidth, 0.01);
+        c *= smoothstep(hole - edge * 0.5, hole + edge * 0.35, r);
+        float d = (r - hole) / edge;
+        float ring = exp(-d * d * (d < 0.0 ? 5.0 : 1.4));
+        float arc = 0.78 + 0.22 * sin(atan(q.y, q.x) * 2.0 + time * 0.35);
+        c += mix(colA.rgb, colStar.rgb, 0.55) * ring * arc * ringGlow * (0.45 + 0.55 * warp);
+        c += colB.rgb * exp(-max(d, 0.0) * 0.9) * ringGlow * 0.06 * step(0.0, d);
+    }
+    return c;
+}
+
 void main() {
     vec2 uv = qt_TexCoord0;
     float aspect = res.x / res.y;
     vec2 q = (uv - center) * vec2(aspect, 1.0) * 2.0 + shakeOff;
 
-    vec3 col;
-    if (aberr > 0.001) {
-        float ab = aberr * 0.014 * (0.3 + warp);
-        col = vec3(scene(q * (1.0 - ab), aspect).r, scene(q, aspect).g, scene(q * (1.0 + ab), aspect).b);
-    } else {
-        col = scene(q, aspect);
-    }
+    vec3 col = scene(q, aspect);
 
     float r = length(q);
     col += vec3(1.0) * flash * (0.35 + 0.65 * exp(-r * 1.4));

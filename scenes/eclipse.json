@@ -1,0 +1,21 @@
+{
+  "scene": "eclipse",
+  "flow": "out",
+  "tunnel": 0.25,
+  "twist": 0.1,
+  "streak": 1.1,
+  "core": 0.3,
+  "flare": 0.15,
+  "nebula": 0.35,
+  "aberration": 0.25,
+  "density": 0.65,
+  "layers": 4,
+  "roll": 0,
+  "rumble": 0.1,
+  "warp": 0.85,
+  "centerX": 0.5,
+  "centerY": 0.5,
+  "hole": 0.38,
+  "ringGlow": 1.4,
+  "ringWidth": 0.1
+}

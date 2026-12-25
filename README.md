@@ -63,7 +63,7 @@ Nothing outside this list, and `./uninstall.sh` reverses all of it:
 | --- | --- |
 | Open the settings app | the keybinding, or **Warpchy Helm** in the app launcher |
 | Open the terminal menu | `warpchy` |
-| Change the look | `warpchy scene warp` (`hyperspace warp wormhole stream ascent reverse drift`) |
+| Change the look | `warpchy scene warp` (`hyperspace warp wormhole stream ascent reverse drift eclipse`) |
 | Change the colors | `warpchy drive redshift` (`hyperspace warp redshift tachyon amber verdant neon void`) |
 | Fire an effect | `warpchy jump` (`pulse flash shake dropout alert`) |
 | Hold full warp | `warpchy engage`, then `warpchy disengage` |
@@ -94,8 +94,8 @@ The seven scenes, all in one drive:
 | Hyperspace | Warp | Wormhole | Stream |
 | :---: | :---: | :---: | :---: |
 | ![](docs/gallery/scene-hyperspace.jpg) | ![](docs/gallery/scene-warp.jpg) | ![](docs/gallery/scene-wormhole.jpg) | ![](docs/gallery/scene-stream.jpg) |
-| Ascent | Reverse | Drift | |
-| ![](docs/gallery/scene-ascent.jpg) | ![](docs/gallery/scene-reverse.jpg) | ![](docs/gallery/scene-drift.jpg) | |
+| Ascent | Reverse | Drift | Eclipse |
+| ![](docs/gallery/scene-ascent.jpg) | ![](docs/gallery/scene-reverse.jpg) | ![](docs/gallery/scene-drift.jpg) | ![](docs/gallery/scene-eclipse.jpg) |
 
 ![Cycling through the scenes](docs/gif/scenes.gif)
 
@@ -107,9 +107,20 @@ Every setting is yours to change. A few looks made only with sliders:
 | Nebula, flare, core | Off-center | Camera roll | Warp readout |
 | ![](docs/gallery/tweak-nebula-flare.jpg) | ![](docs/gallery/tweak-offcenter.jpg) | ![](docs/gallery/tweak-roll.jpg) | ![](docs/gallery/tweak-readout.jpg) |
 
+The tunnel and the stars are separate, and the center can be left empty. A fast wormhole over slow stars,
+the tunnel alone, a big glowing ring:
+
+| Fast tunnel, slow stars | Tunnel only | Big ring |
+| :---: | :---: | :---: |
+| ![](docs/gallery/tweak-fast-wormhole-slow-stars.jpg) | ![](docs/gallery/tweak-tunnel-only.jpg) | ![](docs/gallery/tweak-big-ring.jpg) |
+
 The effects the triggers fire (jump, drop-out, red alert, flash):
 
 ![Effects](docs/gif/effects.gif)
+
+The randomizer (see Random below), six rolls in a row:
+
+![Randomizer](docs/gif/random.gif)
 
 ![Drives in the app](docs/app/drives.png)
 
@@ -141,10 +152,10 @@ Events: `notify`, `workspace`, `window`, `unlock`, `power`. `warpchy set effectS
 <details><summary>More pages of the app</summary>
 
 ![Look](docs/app/look.png)
+![Random and profiles](docs/app/random.png)
 ![Reactions](docs/app/reactions.png)
 ![Performance](docs/app/performance.png)
 ![Engine](docs/app/engine.png)
-![Profiles](docs/app/profiles.png)
 
 </details>
 
@@ -196,7 +207,7 @@ Continuous reactions, each off or on, each with a strength:
 | `warpchy profile save\|load\|delete\|list <name>` / `profile shuffle <min\|off>` | Saved looks |
 | `warpchy autostart [on\|off]` / `keybind [on\|off\|set "<keys>"]` | Login and shortcut |
 | `warpchy follow [on\|off]` | Run the engine and the key only while the Warpchy theme is active (default: on) |
-| `warpchy random` | A random scene and drive |
+| `warpchy random [--variance 0..1] [--lock groups] [--undo]` | Re-roll the look (see Random below) |
 | `warpchy doctor` / `version` | Check the install |
 
 ## Settings
@@ -205,12 +216,15 @@ Stored in `~/.config/warpchy/config.json`; any key works with `warpchy set <key>
 
 | Key | Meaning | Default |
 | --- | --- | --- |
-| `warp` `speed` | Baseline warp (0 = drifting points, 1 = full warp), travel speed | 0.85, 1 |
+| `warp` `speed` | Baseline warp (0 = drifting points, 1 = full warp), star speed | 0.85, 1 |
 | `flow` | `out` `in` `left` `right` `up` `down` | `out` |
 | `centerX` `centerY` | Vanishing point, 0 to 1 | 0.5, 0.5 |
 | `density` `layers` `streak` `size` | Star count, depth layers (1-5), streak length, star size | 0.6, 4, 1, 1 |
 | `glow` `core` `flare` | Halo, light at the vanishing point, anamorphic flare | 0.6, 1, 0.3 |
 | `tunnel` `twist` | Energy tunnel strength, and its swirl (negative reverses) | 0.15, 0 |
+| `tunnelSpeed` `tunnelBright` `stars` | The tunnel's own speed and brightness, apart from the stars; star brightness (0 leaves only the tunnel) | 1, 1, 1 |
+| `hole` `ringGlow` `ringWidth` | An empty center with a glowing ring: radius (0 = off), ring brightness, ring softness | 0, 1, 0.08 |
+| `randomVariance` `randomLock` `randomEvery` | Randomizer: how wild (0 to 1), groups to keep, schedule | 0.6, none, `off` |
 | `nebula` `roll` `rumble` | Clouds, camera roll, camera shake at warp | 0.25, 0, 0.1 |
 | `aberration` `vignette` `scanlines` `grain` | Lens | 0.2, 0.3, 0, 0 |
 | `hud` | Warp readout | `false` |
@@ -244,6 +258,19 @@ Stored in `~/.config/warpchy/config.json`; any key works with `warpchy set <key>
 - **Too heavy.** `warpchy set layers 2`, `warpchy set aberration 0`, or `warpchy set fps 30`.
 - **Workspace or window triggers do nothing.** They need Hyprland's event socket, which Quickshell
   reads itself; make sure you are running inside Hyprland, then `warpchy restart`.
+
+## Random
+
+`warpchy random` (or **Randomize now** in Warpchy Helm, on the *Random & profiles* page) rolls a new look:
+scene, palette, stars, tunnel, lens and motion. Reactions, triggers and performance are never touched.
+
+- **How wild** (`--variance 0..1`): low keeps the scene and nudges each slider a little; high changes
+  the scene and palette and throws the sliders anywhere (within sensible limits, so it never goes black).
+- **Keep these as they are** (`--lock colors,scene,stars,tunnel,lens,motion,ring`): groups to leave alone.
+- **Undo** (`warpchy random --undo`) goes back one step.
+- **Change the look by itself**: `warpchy set randomEvery login|daily|weekly|monthly`. While the engine
+  runs, a new palette and look are picked on that schedule (a notification tells you). It never switches
+  your Omarchy theme away from another theme: if Warpchy is not the active theme, only the wallpaper changes.
 
 ## Switching themes
 

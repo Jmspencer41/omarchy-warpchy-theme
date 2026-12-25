@@ -45,6 +45,7 @@ public:
     Q_INVOKABLE void applyScene(const QString &scene);
     Q_INVOKABLE void fireEffect(const QString &effect);
     Q_INVOKABLE void randomLook();
+    Q_INVOKABLE void undoRandom();
     Q_INVOKABLE void setFollowTheme(bool on);
     Q_INVOKABLE void setAutostart(bool on);
     Q_INVOKABLE void setKeybind(bool on);

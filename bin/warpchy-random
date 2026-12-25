@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""warpchy-random: re-roll the look. Called by `warpchy random`, by Warpchy Helm and by the engine's schedule.
+
+  warpchy random [--variance 0..1] [--lock colors,stars,...] [--undo]
+  warpchy random --scheduled [--quiet]       only changes the look when one is due (randomEvery)
+
+Settings (config.json): randomVariance (0..1), randomLock (list of groups), randomEvery (off, login,
+daily, weekly, monthly). Reactions and performance settings are never touched.
+"""
+import argparse, json, os, random, subprocess, sys, time
+
+APP = "warpchy"
+HOME = os.path.expanduser("~")
+CFGDIR = os.path.join(HOME, ".config", APP)
+CFG = os.path.join(CFGDIR, "config.json")
+UNDO = os.path.join(CFGDIR, "random-undo.json")
+LAST = os.path.join(CFGDIR, "random-last")
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CLI = os.path.join(ROOT, "bin", APP)
+THEME_SLUG = "warpchy"
+
+# group -> {key: (min, max, step, default)}. The ranges are the app's slider ranges.
+NUMERIC = {
+    "stars": {
+        "density": (0.4, 1, 0.05, 0.6), "layers": (3, 5, 1, 4), "streak": (0.7, 3, 0.1, 1),
+        "size": (0.8, 2.5, 0.1, 1), "glow": (0.3, 1.6, 0.1, 0.6), "accentPct": (0, 0.4, 0.02, 0.08),
+    },
+    "tunnel": {
+        "tunnel": (0, 1, 0.05, 0.15), "twist": (-1.2, 1.2, 0.05, 0), "tunnelSpeed": (0.3, 3, 0.1, 1),
+        "tunnelBright": (0.5, 1.8, 0.1, 1), "nebula": (0, 1, 0.05, 0.25), "flare": (0, 1, 0.05, 0.3),
+        "core": (0, 2.2, 0.1, 1),
+    },
+    "lens": {
+        "aberration": (0, 0.8, 0.05, 0.2), "vignette": (0, 0.8, 0.05, 0.3),
+        "scanlines": (0, 0.35, 0.05, 0), "grain": (0, 0.6, 0.05, 0),
+    },
+    "motion": {
+        "speed": (0.3, 2.6, 0.1, 1), "warp": (0.65, 1, 0.05, 0.85), "roll": (-1.5, 1.5, 0.1, 0),
+        "centerX": (0.3, 0.7, 0.05, 0.5), "centerY": (0.3, 0.7, 0.05, 0.5),
+    },
+    "ring": {"ringGlow": (0.6, 2, 0.1, 1), "ringWidth": (0.04, 0.2, 0.01, 0.08)},
+}
+# Settings that are mostly zero stay zero most of the time, whatever the variance.
+MOSTLY_OFF = {"scanlines": 0.7, "grain": 0.7, "roll": 0.5, "twist": 0.3, "tunnel": 0.0}
+GROUPS = ["colors", "scene", "stars", "tunnel", "lens", "motion", "ring"]
+SCHEDULES = {"daily": 86400, "weekly": 7 * 86400, "monthly": 30 * 86400}
+
+
+def load():
+    try:
+        with open(CFG) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(cfg):
+    tmp = CFG + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, CFG)
+
+
+def run(*args, env=None):
+    e = dict(os.environ, **(env or {}))
+    return subprocess.run([CLI, *args], env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def names(folder):
+    d = os.path.join(ROOT, folder)
+    return sorted(f[:-5] for f in os.listdir(d) if f.endswith(".json")) if os.path.isdir(d) else []
+
+
+def current_theme():
+    try:
+        out = subprocess.run(["omarchy", "theme", "current"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+        return out.strip().lower().replace(" ", "-")
+    except OSError:
+        return ""
+
+
+def snap(v, step, lo, hi):
+    v = max(lo, min(hi, v))
+    v = round(round(v / step) * step, 4)
+    return int(v) if step >= 1 else v
+
+
+def jitter(cfg, key, spec, v, rng):
+    lo, hi, step, default = spec
+    cur = cfg.get(key, default)
+    if not isinstance(cur, (int, float)):
+        cur = default
+    if rng.random() < MOSTLY_OFF.get(key, -1) * (1 - v):
+        return snap(lo if lo >= 0 else 0, step, lo, hi)
+    if v >= 0.75 and rng.random() < (v - 0.75) * 1.6:          # wild: ignore where it was
+        return snap(rng.uniform(lo, hi), step, lo, hi)
+    return snap(cur + rng.uniform(-1, 1) * v * (hi - lo), step, lo, hi)
+
+
+def randomize(variance, locked, force_colors=False, quiet=False, theme_guard=True):
+    rng = random.Random()
+    v = max(0.0, min(1.0, variance))
+    before = load()
+    with open(UNDO, "w") as f:
+        json.dump(before, f)
+    # Never switch the desktop theme from another one: if Warpchy is not the active theme, only the wallpaper recolors.
+    env = {"WARPCHY_NO_THEME": "1"} if theme_guard and current_theme() != THEME_SLUG else {}
+    said = []
+
+    if "scene" not in locked and rng.random() < v:
+        scene = rng.choice([s for s in names("scenes") if s != before.get("scene")] or names("scenes"))
+        run("scene", scene, env=env)
+        said.append("scene " + scene)
+    if "colors" not in locked and (force_colors or rng.random() < v):
+        drive = rng.choice([d for d in names("drives") if d != before.get("drive")] or names("drives"))
+        run("drive", drive, env=env)
+        said.append("drive " + drive)
+
+    cfg = load()
+    for group, keys in NUMERIC.items():
+        if group in locked or group == "ring":
+            continue
+        for key, spec in keys.items():
+            if group == "tunnel" and key == "tunnel" and cfg.get("scene") in ("ascent", "stream", "drift") and v < 0.7:
+                continue                                     # keep the open-space scenes open
+            cfg[key] = jitter(cfg, key, spec, v, rng)
+    if "ring" not in locked:
+        hole = cfg.get("hole", 0)
+        if hole and rng.random() < 0.3 * v:                  # sometimes the ring goes away
+            cfg["hole"] = 0
+        elif hole:
+            cfg["hole"] = snap(hole + rng.uniform(-1, 1) * v * 0.3, 0.05, 0.1, 0.6)
+        elif rng.random() < 0.35 * v:                        # and sometimes an empty center appears
+            cfg["hole"] = snap(rng.uniform(0.2, 0.5), 0.05, 0.1, 0.6)
+        for key, spec in NUMERIC["ring"].items():
+            cfg[key] = jitter(cfg, key, spec, v, rng)
+    save(cfg)
+    if not quiet:
+        print("New look: " + (", ".join(said) if said else "tuned the sliders") + f" (variance {v:.2f})")
+    return said
+
+
+def undo():
+    try:
+        with open(UNDO) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        print("Nothing to undo.", file=sys.stderr)
+        return 1
+    now = load()
+    cur_theme = current_theme()
+    save(old)
+    if old.get("drive") and old.get("drive") != now.get("drive"):
+        run("drive", old["drive"], env={} if cur_theme == THEME_SLUG else {"WARPCHY_NO_THEME": "1"})
+        save({**load(), **{k: old[k] for k in old}})          # the drive merged its colors; put the rest back
+    print("Back to the previous look.")
+    return 0
+
+
+def boot_time():
+    try:
+        with open("/proc/stat") as f:
+            for line in f:
+                if line.startswith("btime"):
+                    return int(line.split()[1])
+    except OSError:
+        pass
+    return 0
+
+
+def due(every):
+    try:
+        last = int(open(LAST).read().strip())
+    except (OSError, ValueError):
+        last = 0
+    if every == "login":
+        return last < boot_time()
+    return every in SCHEDULES and time.time() - last >= SCHEDULES[every]
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="warpchy random")
+    ap.add_argument("--variance", type=float)
+    ap.add_argument("--lock", help="comma separated groups to leave alone: " + ", ".join(GROUPS))
+    ap.add_argument("--undo", action="store_true")
+    ap.add_argument("--scheduled", action="store_true")
+    ap.add_argument("--quiet", action="store_true")
+    a = ap.parse_args()
+    if a.undo:
+        return undo()
+    cfg = load()
+    variance = a.variance if a.variance is not None else float(cfg.get("randomVariance", 0.6))
+    lock = a.lock if a.lock is not None else cfg.get("randomLock", [])
+    lock = lock.split(",") if isinstance(lock, str) else list(lock)
+    lock = [g.strip() for g in lock if g.strip()]
+    bad = [g for g in lock if g not in GROUPS]
+    if bad:
+        print("Unknown group: " + ", ".join(bad) + ". Groups: " + ", ".join(GROUPS), file=sys.stderr)
+        return 1
+    if a.scheduled:
+        if not due(cfg.get("randomEvery", "off")):
+            return 0
+        said = randomize(variance, lock, force_colors=True, quiet=True)
+        with open(LAST, "w") as f:
+            f.write(str(int(time.time())))
+        subprocess.run(["omarchy-notification-send", "Warpchy", "A new look: " + (", ".join(said) or "retuned")],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 0
+    randomize(variance, lock, quiet=a.quiet)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

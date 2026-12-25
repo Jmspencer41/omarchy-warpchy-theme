@@ -24,6 +24,10 @@ shots() {
   reset hyperspace void; warpchy set centerX 0.3 >/dev/null; warpchy set centerY 0.4 >/dev/null; snap "tweak-offcenter"
   reset hyperspace hyperspace; warpchy set nebula 0.8 >/dev/null; warpchy set flare 0.9 >/dev/null; warpchy set core 2 >/dev/null; snap "tweak-nebula-flare"
   reset hyperspace hyperspace; warpchy set lens full >/dev/null 2>&1; warpchy lens full >/dev/null 2>&1; snap "tweak-lens"
+  reset eclipse tachyon; snap "scene-eclipse"
+  reset eclipse amber; warpchy set hole 0.5 >/dev/null; warpchy set ringWidth 0.18 >/dev/null; warpchy set ringGlow 2 >/dev/null; snap "tweak-big-ring"
+  reset wormhole neon; warpchy set speed 0.25 >/dev/null; warpchy set tunnelSpeed 2.5 >/dev/null; warpchy set tunnelBright 1.4 >/dev/null; snap "tweak-fast-wormhole-slow-stars"
+  reset wormhole verdant; warpchy set stars 0 >/dev/null; warpchy set tunnelSpeed 2 >/dev/null; snap "tweak-tunnel-only"
   reset hyperspace hyperspace; warpchy alert >/dev/null; snap "effect-alert" 1.5
   reset hyperspace hyperspace; warpchy flash >/dev/null; snap "effect-flash" 0.25
   reset hyperspace hyperspace; warpchy dropout >/dev/null; snap "effect-dropout" 2.5
@@ -50,12 +54,14 @@ rec() { # rec <name> <seconds> <speed> <command run after 1.2 s...>
 }
 seq_drives() { for d in hyperspace redshift amber verdant neon void tachyon warp; do warpchy drive $d >/dev/null; sleep 1.1; done; }
 seq_scenes() { for s in hyperspace warp wormhole stream ascent reverse drift; do warpchy scene $s >/dev/null; sleep 1.4; done; }
+seq_random() { for _ in 1 2 3 4 5 6; do warpchy random --variance 0.9 --quiet; sleep 1.3; done; }
 seq_effects() { warpchy jump >/dev/null; sleep 2.2; warpchy dropout >/dev/null; sleep 3.2; warpchy engage >/dev/null; sleep 2; warpchy alert >/dev/null; sleep 2; warpchy flash >/dev/null; }
 gifs() {
   reset hyperspace hyperspace; rec jump 5 1 warpchy jump
   reset hyperspace hyperspace; rec drives 9.5 1.5 seq_drives
   reset hyperspace tachyon; rec scenes 10.5 1.5 seq_scenes
   reset hyperspace hyperspace; rec effects 12.5 1.3 seq_effects
+  reset hyperspace hyperspace; rec random 9 1.4 seq_random
 }
-case ${1:-all} in wallpapers) wallpapers ;; shots) shots ;; gifs) gifs ;; all) shots; gifs ;; esac
+case ${1:-all} in random) reset hyperspace hyperspace; rec random 9 1.4 seq_random ;; wallpapers) wallpapers ;; shots) shots ;; gifs) gifs ;; all) shots; gifs ;; esac
 echo "done"

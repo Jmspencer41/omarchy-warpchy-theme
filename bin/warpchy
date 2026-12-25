@@ -146,11 +146,9 @@ drive() {
 scene() {
   local s=${1:-}; local f="$ROOT/scenes/$s.json"
   [[ -f $f ]] || { echo "Scenes: $(names scenes | tr '\n' ' ')" >&2; return 1; }
-  merge_ "$f"; echo "Scene: $s"
-}
-
-random_look() { # a random scene and drive
-  local sc dr; sc=$(names scenes | shuf -n1); dr=$(names drives | shuf -n1); scene "$sc" && drive "$dr"
+  # a scene is the whole look, so the sliders it doesn't mention go back to their defaults first
+  echo '{"speed":1,"tunnelSpeed":1,"tunnelBright":1,"stars":1,"hole":0,"ringGlow":1,"ringWidth":0.08}' >"$CFGDIR/.scene-base.json"
+  merge_ "$CFGDIR/.scene-base.json"; merge_ "$f"; echo "Scene: $s"
 }
 
 # ---------- lens (aberration, vignette, scanlines, grain) ----------
@@ -385,7 +383,10 @@ warpchy — live warp-drive wallpaper and theme control
   warpchy profile save|load|delete|list <name>  /  profile shuffle <minutes|off>
   warpchy keybind on|off|set "SUPER + SHIFT + W"   the key that opens the app
   warpchy follow [on|off]       run the engine and bind the key only while the Warpchy theme is active (default)
-  warpchy random                a random scene and drive
+  warpchy random [--variance 0..1] [--lock groups] [--undo]
+                                re-roll the look (never reactions or performance). Groups to lock:
+                                colors scene stars tunnel lens motion ring
+  warpchy set randomEvery daily|weekly|monthly|login|off     change the look on a schedule
   warpchy autostart [on|off]
   warpchy doctor | version
 Changes apply instantly while the engine runs.
@@ -396,7 +397,7 @@ case ${1:-} in
   "") command -v gum >/dev/null || { usage; exit 0; }; menu ;;
   start) if [[ ${2:-} == --boot ]] && follow_on && [[ $(current_slug) != "$THEME_SLUG" ]]; then :; else start; fi ;; stop) stop ;; restart) stop; sleep 1; start ;;
   status) running && echo "Engine: running" || echo "Engine: stopped"; autostart; follow; keybind ;;
-  sync) sync_all "${2:-}" ;; follow) follow "${2:-status}" ;; random) random_look ;;
+  sync) sync_all "${2:-}" ;; follow) follow "${2:-status}" ;; random) shift; exec "$ROOT/bin/warpchy-random" "$@" ;;
   drive) drive "${2:-}" ;; scene) scene "${2:-}" ;;
   jump|pulse|flash|shake|dropout|alert|engage|disengage) effect "$1" ;;
   on) on_ "${2:-}" "${3:-}" ;;

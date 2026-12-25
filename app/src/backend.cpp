@@ -180,7 +180,7 @@ void Backend::applyDrive(const QString &drive) {
 }
 
 void Backend::applyScene(const QString &scene) {
-    static const QStringList known{"hyperspace", "warp", "wormhole", "stream", "ascent", "reverse", "drift"};
+    static const QStringList known{"hyperspace", "warp", "wormhole", "stream", "ascent", "reverse", "drift", "eclipse"};
     if (!known.contains(scene)) return;
     runCli({"scene", scene}, [this](int, const QString &) { load(); });
 }
@@ -192,7 +192,9 @@ void Backend::fireEffect(const QString &effect) {
     runCli({effect});
 }
 
-void Backend::randomLook() { runCli({"random"}, [this](int, const QString &) { load(); }); }
+// The command reads the variance, locks and schedule from the config file, so write any pending change first.
+void Backend::randomLook() { flush(); runCli({"random"}, [this](int, const QString &) { load(); }); }
+void Backend::undoRandom() { flush(); runCli({"random", "--undo"}, [this](int, const QString &) { load(); }); }
 void Backend::setFollowTheme(bool on) { runCli({"follow", on ? "on" : "off"}, [this](int, const QString &) { refresh(); }); }
 void Backend::setAutostart(bool on) { runCli({"autostart", on ? "on" : "off"}, [this](int, const QString &) { refresh(); }); }
 void Backend::setKeybind(bool on) { runCli({"keybind", on ? "on" : "off"}, [this](int, const QString &) { refresh(); }); }

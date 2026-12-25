@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import Quickshell.Services.UPower
 import QtQuick
 
 ShellRoot {
@@ -26,13 +27,17 @@ ShellRoot {
   // ------------------------------------------------------------------
   // Sensors. Nothing here polls a helper script: CPU, network and battery are read straight from
   // /proc and /sys (and only when something uses them), fullscreen windows are looked up when
-  // Hyprland says something changed, and the lock state is asked for every couple of seconds.
+  // Hyprland says something changed, and the lock state is asked for every few seconds.
   // Test hooks: WARPCHY_BAT (a fake battery directory) and WARPCHY_LOCKED_FILE (locked while it exists).
   // ------------------------------------------------------------------
   property real cpu: 0
   property real net: 0
   property real battery: 100
-  property bool charging: true
+  // Unplugging is noticed the moment UPower says so (a D-Bus signal); the battery files are a fallback
+  // and what the tests fake.
+  property bool fileDischarging: false
+  readonly property bool fake: Quickshell.env("WARPCHY_BAT") !== null && Quickshell.env("WARPCHY_BAT") !== ""
+  readonly property bool charging: !(fileDischarging || (!fake && UPower.onBattery))
   property var covered: []          // monitors that have a fullscreen window on them
   property bool locked: false
 
@@ -47,7 +52,7 @@ ShellRoot {
   FileView { id: capFile;  path: root.batDir ? root.batDir + "/capacity" : ""
     onLoaded: { const v = parseInt(text()); if (!isNaN(v)) root.battery = v } }
   FileView { id: statusFile; path: root.batDir ? root.batDir + "/status" : ""
-    onLoaded: root.charging = text().trim() !== "Discharging" }
+    onLoaded: root.fileDischarging = text().trim() === "Discharging" }
 
   property var lastStat: null
   FileView { id: statFile; path: "/proc/stat"
@@ -92,12 +97,12 @@ ShellRoot {
   // Locked: Omarchy's shell knows; asked every 2 s, and only while something cares.
   Process {
     id: lockProc
-    command: ["bash", "-c", "if [ -n \"$WARPCHY_LOCKED_FILE\" ]; then [ -e \"$WARPCHY_LOCKED_FILE\" ] && echo true || echo false; else omarchy-shell lock status 2>/dev/null | jq -r '.locked // false'; fi"]
+    command: ["bash", "-c", "if [ -n \"$WARPCHY_LOCKED_FILE\" ]; then [ -e \"$WARPCHY_LOCKED_FILE\" ] && echo true || echo false; else omarchy-shell lock status 2>/dev/null | grep -q '\"locked\":true' && echo true || echo false; fi"]
     stdout: SplitParser { onRead: line => root.locked = line.trim() === "true" }
   }
   Timer {
     id: lockTimer
-    interval: 2000; repeat: true
+    interval: 3000; repeat: true
     running: root.opt("pauseLocked", true) || root.opt("onUnlock", "off") !== "off"
     onTriggered: lockProc.running = true
   }
@@ -276,6 +281,11 @@ ShellRoot {
     }
   }
   property double saverSince: 0
+
+  // Scheduled new looks (randomEvery): the command decides whether one is due, so this only asks.
+  Process { id: randomProc; command: [root.home + "/.local/bin/warpchy", "random", "--scheduled"] }
+  Timer { interval: 90000; running: true; onTriggered: if (root.opt("randomEvery", "off") !== "off") randomProc.running = true }
+  Timer { interval: 1800000; running: true; repeat: true; onTriggered: if (root.opt("randomEvery", "off") !== "off") randomProc.running = true }
   Process { id: saverStart; command: [root.home + "/.local/bin/warpchy", "screensaver", "start"] }
   Process { id: saverStop;  command: [root.home + "/.local/bin/warpchy", "screensaver", "stop"] }
 

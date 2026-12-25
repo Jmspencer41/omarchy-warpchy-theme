@@ -26,8 +26,11 @@ Item {
     // Distance travelled grows with warp, so changing warp never makes the stars jump.
     property real clock: 0
     property real travel: 0
-    readonly property real cruise: opt("speed", 1.0) * (0.035 + 0.95 * Math.pow(warp, 1.6))
-    function advance(dt) { clock += dt; travel += dt * cruise }
+    property real tunnelTravel: 0
+    readonly property real baseCruise: 0.035 + 0.95 * Math.pow(warp, 1.6)
+    readonly property real cruise: opt("speed", 1.0) * baseCruise                  // the stars
+    readonly property real tunnelCruise: opt("tunnelSpeed", 1.0) * baseCruise      // the tunnel, on its own
+    function advance(dt) { clock += dt; travel += dt * cruise; tunnelTravel += dt * tunnelCruise }
 
     FrameAnimation {
         running: f.running && f.visible && f.opt("fps", 0) <= 0
@@ -54,6 +57,12 @@ Item {
         property vector2d shakeOff: Qt.vector2d(Math.sin(f.clock * 41.3) * f.shakeAmt, Math.cos(f.clock * 57.7) * f.shakeAmt)
         property real time: f.clock
         property real travel: f.travel
+        property real tunnelTravel: f.tunnelTravel
+        property real tunnelBright: f.opt("tunnelBright", 1.0)
+        property real starGain: f.opt("stars", 1.0)
+        property real hole: f.opt("hole", 0.0)
+        property real ringGlow: f.opt("ringGlow", 1.0)
+        property real ringWidth: f.opt("ringWidth", 0.08)
         property real warp: f.warp
         property real density: f.opt("density", 0.6)
         property real layers: f.opt("layers", 4)

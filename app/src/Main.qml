@@ -26,7 +26,7 @@ ApplicationWindow {
 
     readonly property var sections: [
         qsTr("Scene"), qsTr("Drive & colors"), qsTr("Look"), qsTr("Triggers"),
-        qsTr("Reactions"), qsTr("Performance"), qsTr("Profiles"), qsTr("Engine")
+        qsTr("Reactions"), qsTr("Performance"), qsTr("Random & profiles"), qsTr("Engine")
     ]
     // What an event can fire. "off" means nothing happens.
     readonly property var effectOptions: [
@@ -217,7 +217,8 @@ ApplicationWindow {
                                                  { id: "stream", name: qsTr("Stream"), sub: qsTr("Stars flying past sideways") },
                                                  { id: "ascent", name: qsTr("Ascent"), sub: qsTr("Stars rising past you") },
                                                  { id: "reverse", name: qsTr("Reverse"), sub: qsTr("Stars rushing away") },
-                                                 { id: "drift", name: qsTr("Drift"), sub: qsTr("Sublight, nebula and calm") } ]
+                                                 { id: "drift", name: qsTr("Drift"), sub: qsTr("Sublight, nebula and calm") },
+                                                 { id: "eclipse", name: qsTr("Eclipse"), sub: qsTr("An empty center with a glowing ring") } ]
                                         delegate: Button {
                                             id: sceneCard
                                             required property var modelData
@@ -244,7 +245,7 @@ ApplicationWindow {
                                                { text: qsTr("Left"), value: "left" }, { text: qsTr("Right"), value: "right" },
                                                { text: qsTr("Up"), value: "up" }, { text: qsTr("Down"), value: "down" } ] }
                                 OptSlider { label: qsTr("Warp level"); key: "warp"; from: 0; to: 1; step: 0.05; fallback: 0.85 }
-                                OptSlider { label: qsTr("Speed"); key: "speed"; from: 0.2; to: 3; step: 0.1; fallback: 1 }
+                                OptSlider { label: qsTr("Star speed"); key: "speed"; from: 0.2; to: 3; step: 0.1; fallback: 1 }
                                 OptSlider { label: qsTr("Vanishing point, across"); key: "centerX"; from: 0.1; to: 0.9; step: 0.05; fallback: 0.5 }
                                 OptSlider { label: qsTr("Vanishing point, down"); key: "centerY"; from: 0.1; to: 0.9; step: 0.05; fallback: 0.5 }
                             } } }
@@ -313,11 +314,18 @@ ApplicationWindow {
                                 OptSlider { label: qsTr("Glow"); key: "glow"; from: 0; to: 2; step: 0.1; fallback: 0.6 }
                                 OptSlider { label: qsTr("Core light"); key: "core"; from: 0; to: 2.5; step: 0.1; fallback: 1 }
                                 OptSlider { label: qsTr("Energy tunnel"); key: "tunnel"; from: 0; to: 1; step: 0.05; fallback: 0.15 }
+                                OptSlider { label: qsTr("Tunnel speed"); key: "tunnelSpeed"; from: 0.1; to: 4; step: 0.1; fallback: 1 }
+                                OptSlider { label: qsTr("Tunnel brightness"); key: "tunnelBright"; from: 0.2; to: 2.5; step: 0.1; fallback: 1 }
+                                OptSlider { label: qsTr("Star brightness"); key: "stars"; from: 0; to: 1.5; step: 0.05; fallback: 1 }
                                 OptSlider { label: qsTr("Tunnel twist"); key: "twist"; from: -1.5; to: 1.5; step: 0.05; fallback: 0 }
                                 OptSlider { label: qsTr("Nebula"); key: "nebula"; from: 0; to: 1; step: 0.05; fallback: 0.25 }
                                 OptSlider { label: qsTr("Lens flare"); key: "flare"; from: 0; to: 1; step: 0.05; fallback: 0.3 }
                                 OptSlider { label: qsTr("Camera roll"); key: "roll"; from: -2; to: 2; step: 0.1; fallback: 0 }
                                 OptSlider { label: qsTr("Engine rumble"); key: "rumble"; from: 0; to: 1; step: 0.05; fallback: 0.1 }
+                                Label { text: qsTr("Empty center"); font.pixelSize: 16; font.bold: true; Layout.topMargin: 8 }
+                                OptSlider { label: qsTr("Hole size"); key: "hole"; from: 0; to: 0.7; step: 0.01; fallback: 0 }
+                                OptSlider { label: qsTr("Ring glow"); key: "ringGlow"; from: 0; to: 2.5; step: 0.1; fallback: 1 }
+                                OptSlider { label: qsTr("Ring softness"); key: "ringWidth"; from: 0.02; to: 0.3; step: 0.01; fallback: 0.08 }
                                 OptSwitch { label: qsTr("Warp readout"); hint: qsTr("A small WARP 7.4 readout in the corner."); key: "hud"; fallback: false }
                                 Label { text: qsTr("Lens"); font.bold: true; color: theme.accent; Layout.topMargin: 10 }
                                 OptSlider { label: qsTr("Chromatic aberration"); key: "aberration"; from: 0; to: 1; step: 0.05; fallback: 0.2 }
@@ -388,30 +396,66 @@ ApplicationWindow {
                                 Label { text: qsTr("Fewer depth layers and no aberration make it lighter on the GPU."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                             } } }
 
-                    // 7 Profiles
+                    // 7 Random and profiles
                     Page { background: null
-                        ColumnLayout { anchors.fill: parent; anchors.margins: 24; spacing: 16
-                            Label { text: qsTr("Profiles"); font.pixelSize: 22; font.bold: true }
-                            RowLayout { Layout.fillWidth: true; spacing: 12
-                                TextField { id: profileName; objectName: "profileName"; Layout.fillWidth: true; placeholderText: qsTr("Name for the current look"); Material.roundedScale: theme.radius
-                                    onAccepted: saveButton.clicked() }
-                                Button { id: saveButton; objectName: "saveProfile"; text: qsTr("Save"); highlighted: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius
-                                    onClicked: { backend.saveProfile(profileName.text); profileName.text = "" }
-                                    contentItem: Label { text: saveButton.text; font: saveButton.font; color: theme.accentForeground; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter } }
-                            }
-                            Label { visible: backend.profiles.length === 0; text: qsTr("No saved profiles yet."); color: theme.colors.muted }
-                            ListView {
-                                Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
-                                model: backend.profiles
-                                delegate: RowLayout {
-                                    required property string modelData
-                                    width: ListView.view.width; spacing: 8
-                                    Label { text: modelData; Layout.fillWidth: true; elide: Text.ElideRight }
-                                    Button { objectName: "load-" + modelData; text: qsTr("Load"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.loadProfile(modelData) }
-                                    Button { objectName: "delete-" + modelData; text: qsTr("Delete"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.deleteProfile(modelData) }
+                        ScrollView { anchors.fill: parent; anchors.margins: 24; contentWidth: availableWidth
+                            ColumnLayout { width: parent.width; spacing: 16
+                                Label { text: qsTr("Random"); font.pixelSize: 22; font.bold: true }
+                                Label { text: qsTr("Rolls a new look: scene, palette, stars, tunnel, lens and motion. Reactions and performance are never touched."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                RowLayout { spacing: 12
+                                    Button { id: randomButton; objectName: "randomize"; text: qsTr("Randomize now"); highlighted: true; enabled: backend.cliAvailable; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.randomLook()
+                                        contentItem: Label { text: randomButton.text; font: randomButton.font; color: theme.accentForeground; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter } }
+                                    Button { objectName: "undoRandom"; text: qsTr("Undo"); flat: true; enabled: backend.cliAvailable; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.undoRandom() }
                                 }
-                            }
-                        } }
+                                OptSlider { objectName: "randomVariance"; label: qsTr("How wild"); key: "randomVariance"; from: 0; to: 1; step: 0.05; fallback: 0.6 }
+                                Label { text: qsTr("Low keeps the scene and nudges the sliders. High changes the scene and palette and throws the sliders anywhere."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                Label { text: qsTr("Keep these as they are"); font.pixelSize: 14; font.bold: true }
+                                Flow { Layout.fillWidth: true; spacing: 8
+                                    Repeater {
+                                        model: [ { id: "colors", name: qsTr("Palette") }, { id: "scene", name: qsTr("Scene") }, { id: "stars", name: qsTr("Stars") },
+                                                 { id: "tunnel", name: qsTr("Tunnel and nebula") }, { id: "lens", name: qsTr("Lens") }, { id: "motion", name: qsTr("Motion") },
+                                                 { id: "ring", name: qsTr("Empty center") } ]
+                                        delegate: CheckBox {
+                                            required property var modelData
+                                            objectName: "lock-" + modelData.id
+                                            text: modelData.name
+                                            focusPolicy: Qt.NoFocus
+                                            checked: (backend.settings.randomLock || []).indexOf(modelData.id) >= 0
+                                            onToggled: {
+                                                const now = (backend.settings.randomLock || []).slice()
+                                                const at = now.indexOf(modelData.id)
+                                                if (checked && at < 0) now.push(modelData.id)
+                                                if (!checked && at >= 0) now.splice(at, 1)
+                                                backend.setValue("randomLock", now)
+                                            }
+                                        }
+                                    }
+                                }
+                                OptChoice { objectName: "randomEvery"; label: qsTr("Change the look by itself"); key: "randomEvery"; fallback: "off"
+                                    options: [ { text: qsTr("Never"), value: "off" }, { text: qsTr("At login"), value: "login" }, { text: qsTr("Daily"), value: "daily" },
+                                               { text: qsTr("Weekly"), value: "weekly" }, { text: qsTr("Monthly"), value: "monthly" } ] }
+                                Label { visible: (backend.settings.randomEvery || "off") !== "off"; text: qsTr("A new palette and look are picked on that schedule while the engine is running. Anything you keep above stays put."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+
+                                Label { text: qsTr("Profiles"); font.pixelSize: 22; font.bold: true; Layout.topMargin: 16 }
+                                RowLayout { Layout.fillWidth: true; spacing: 12
+                                    TextField { id: profileName; objectName: "profileName"; Layout.fillWidth: true; placeholderText: qsTr("Name for the current look"); Material.roundedScale: theme.radius
+                                        onAccepted: saveButton.clicked() }
+                                    Button { id: saveButton; objectName: "saveProfile"; text: qsTr("Save"); highlighted: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius
+                                        onClicked: { backend.saveProfile(profileName.text); profileName.text = "" }
+                                        contentItem: Label { text: saveButton.text; font: saveButton.font; color: theme.accentForeground; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter } }
+                                }
+                                Label { visible: backend.profiles.length === 0; text: qsTr("No saved profiles yet."); color: theme.colors.muted }
+                                Repeater {
+                                    model: backend.profiles
+                                    delegate: RowLayout {
+                                        required property string modelData
+                                        Layout.fillWidth: true; spacing: 8
+                                        Label { text: modelData; Layout.fillWidth: true; elide: Text.ElideRight }
+                                        Button { objectName: "load-" + modelData; text: qsTr("Load"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.loadProfile(modelData) }
+                                        Button { objectName: "delete-" + modelData; text: qsTr("Delete"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.deleteProfile(modelData) }
+                                    }
+                                }
+                            } } }
 
                     // 8 Engine
                     Page { background: null
