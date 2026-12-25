@@ -51,7 +51,7 @@ if [[ "$ROOT" == "$THEME_DIR" ]]; then
 else
   say "Copying theme files to $THEME_DIR"
   mkdir -p "$THEME_DIR"
-  cp -r "$ROOT/colors.toml" "$ROOT/backgrounds" "$THEME_DIR/"
+  cp -R "$ROOT/colors.toml" "$ROOT/backgrounds" "$THEME_DIR/"
   [[ -f $ROOT/preview.png ]] && cp "$ROOT/preview.png" "$THEME_DIR/"
 fi
 
