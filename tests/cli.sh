@@ -24,7 +24,7 @@ case "$1" in
   -p) if [[ " $* " == *" ipc "* ]]; then echo "ipc $*" >>"$STATE/ipc"; echo '{"warp":0.5}'; else touch "$STATE/engine"; fi ;;
 esac
 S
-printf '#!/bin/bash\nexit 0\n' >"$STUB/hyprctl"; printf '#!/bin/bash\nexit 0\n' >"$STUB/notify-send"; cp "$STUB/notify-send" "$STUB/omarchy-notification-send"; chmod +x "$STUB"/*
+printf '#!/bin/bash\nexit 0\n' >"$STUB/gum"; printf '#!/bin/bash\nexit 0\n' >"$STUB/hyprctl"; printf '#!/bin/bash\nexit 0\n' >"$STUB/notify-send"; cp "$STUB/notify-send" "$STUB/omarchy-notification-send"; chmod +x "$STUB"/*
 W="$HERE/bin/warpchy"; pass=0; fail=0
 ok()   { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad()  { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; [[ -n ${2:-} ]] && printf '       %s\n' "$2"; }
