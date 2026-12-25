@@ -8,6 +8,8 @@ jobs:
       - name: Install tools
         run: pacman -Syu --noconfirm base-devel git cmake qt6-base qt6-declarative qt6-shadertools qt6-svg jq shellcheck python
       - uses: actions/checkout@v4
+      - name: Let git trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Shader compiles and is up to date
         run: |
           /usr/lib/qt6/bin/qsb --qt6 -o /tmp/warp.frag.qsb engine/warp.frag
