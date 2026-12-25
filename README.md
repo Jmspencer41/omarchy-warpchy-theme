@@ -22,7 +22,7 @@ every detail from a terminal menu or a desktop app.
 You need Omarchy. Everything else (Quickshell, Hyprland, `jq`, `gum`) comes with it.
 
 ```bash
-git clone <this repository> ~/.local/share/warpchy
+git clone https://github.com/Jmspencer41/omarchy-warpchy-theme ~/.local/share/warpchy
 ~/.local/share/warpchy/install.sh
 ```
 
